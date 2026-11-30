@@ -85,6 +85,7 @@
 // located view. Both come from displayxr-common's dxr_view_config.h (via
 // displayxr::rules) — the one shared implementation.
 #include "dxr_view_config.h"
+#include "dxr_worst_case.h" // INV-4.2: size the swapchain once at the runtime's stated worst case
 
 #include "projection_depth.h"
 
@@ -554,31 +555,16 @@ CreateVulkanDevice(VkPhysicalDevice pd, uint32_t qfi,
 	return true;
 }
 
-static bool
-CreateSession(AppXrSession &xr, VkInstance vkInstance, VkPhysicalDevice pd,
-              VkDevice dev, uint32_t qfi)
+// (Re)read the runtime's rendering-mode table. Called once after
+// xrCreateSession and again on XrEventDataRenderingModeChangedDXR and
+// XrEventDataRenderingModeTableChangedDXR (ADR-066, INV-2.10): a live 3D-mode
+// switch or a move to another screen changes a mode's view count, tiles and
+// view scale. The per-frame tiling reads these arrays, so re-reading them IS
+// the retile; the swapchain is sized once at the worst case and never
+// recreated (INV-4.2, INV-4.9).
+static void
+EnumerateRenderingModes(AppXrSession &xr)
 {
-	XrGraphicsBindingVulkanKHR vkBinding = {XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR};
-	vkBinding.instance = vkInstance;
-	vkBinding.physicalDevice = pd;
-	vkBinding.device = dev;
-	vkBinding.queueFamilyIndex = qfi;
-	vkBinding.queueIndex = 0;
-
-	// Handle app: the window helper hands back the binding for its platform
-	// (xlib, or Wayland + its surface-geometry struct), bound to the CONTENT,
-	// opaque. Falls back to hosted-NULL (no window binding — the runtime
-	// self-creates a window at native resolution) when there is no app window.
-	const bool useAppWindow = xr.hasAppWindow;
-
-	XrSessionCreateInfo si = {XR_TYPE_SESSION_CREATE_INFO};
-	si.next = useAppWindow ? g_window.session_binding_chain(&vkBinding) : (const void *)&vkBinding;
-	si.systemId = xr.systemId;
-	XR_CHECK(xrCreateSession(xr.instance, &si, &xr.session));
-	if (useAppWindow)
-		g_window.attach_session(xr.instance, xr.session); // Wayland geometry feed
-	LOG_INFO("Session created (%s)", useAppWindow ? g_window.describe().c_str() : "hosted-NULL");
-
 	if (xr.pfnEnumerateModes && xr.session != XR_NULL_HANDLE) {
 		uint32_t modeCount = 0;
 		if (XR_SUCCEEDED(xr.pfnEnumerateModes(xr.session, 0, &modeCount, nullptr)) &&
@@ -616,6 +602,34 @@ CreateSession(AppXrSession &xr, VkInstance vkInstance, VkPhysicalDevice pd,
 			}
 		}
 	}
+}
+
+static bool
+CreateSession(AppXrSession &xr, VkInstance vkInstance, VkPhysicalDevice pd,
+              VkDevice dev, uint32_t qfi)
+{
+	XrGraphicsBindingVulkanKHR vkBinding = {XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR};
+	vkBinding.instance = vkInstance;
+	vkBinding.physicalDevice = pd;
+	vkBinding.device = dev;
+	vkBinding.queueFamilyIndex = qfi;
+	vkBinding.queueIndex = 0;
+
+	// Handle app: the window helper hands back the binding for its platform
+	// (xlib, or Wayland + its surface-geometry struct), bound to the CONTENT,
+	// opaque. Falls back to hosted-NULL (no window binding — the runtime
+	// self-creates a window at native resolution) when there is no app window.
+	const bool useAppWindow = xr.hasAppWindow;
+
+	XrSessionCreateInfo si = {XR_TYPE_SESSION_CREATE_INFO};
+	si.next = useAppWindow ? g_window.session_binding_chain(&vkBinding) : (const void *)&vkBinding;
+	si.systemId = xr.systemId;
+	XR_CHECK(xrCreateSession(xr.instance, &si, &xr.session));
+	if (useAppWindow)
+		g_window.attach_session(xr.instance, xr.session); // Wayland geometry feed
+	LOG_INFO("Session created (%s)", useAppWindow ? g_window.describe().c_str() : "hosted-NULL");
+
+	EnumerateRenderingModes(xr);
 	return true;
 }
 
@@ -677,6 +691,31 @@ CreateSwapchains(AppXrSession &xr)
 		}
 	}
 
+	// Sized ONCE at the worst case the runtime states (INV-4.2, ADR-066
+	// Amendment 2): XrDisplayRenderingWorstCaseDXR covers every declared mode
+	// of every claimed screen, so a live 3D-mode switch or a move to another
+	// screen retiles into this same swapchain. Take the per-dimension maximum
+	// with the start-up table loop above, which is also the fallback for a
+	// runtime that states none (display_info < v28).
+	{
+		const uint32_t tableW = w, tableH = h;
+		XrDisplayRenderingWorstCaseDXR wc;
+		uint32_t wcW = w, wcH = h;
+		if (DxrApplyRenderingWorstCase(xr.instance, xr.systemId, xr.hasDisplayInfoExt ? 1 : 0, 0, &wcW,
+		                               &wcH, &wc)) {
+			w = wcW > tableW ? wcW : tableW;
+			h = wcH > tableH ? wcH : tableH;
+			LOG_INFO("Swapchain at the runtime's worst case: atlas %ux%u (view %ux%u, %u views) -> %ux%u "
+			         "(the start-up table alone gave %ux%u)",
+			         wc.maxAtlasWidthPixels, wc.maxAtlasHeightPixels, wc.maxViewWidthPixels,
+			         wc.maxViewHeightPixels, wc.maxViewCount, w, h, tableW, tableH);
+		} else {
+			LOG_WARN("Runtime states no rendering worst case (XR_DXR_display_info < v28 or no display "
+			         "info): swapchain %ux%u from the start-up table; a later larger 3D mode is resampled",
+			         w, h);
+		}
+	}
+
 	XrSwapchainCreateInfo sci = {XR_TYPE_SWAPCHAIN_CREATE_INFO};
 	sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT |
 	                 XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
@@ -726,11 +765,28 @@ PollEvents(AppXrSession &xr)
 			// this event — not a per-frame re-assert — is what keeps the app's
 			// view count in step with the panel's.
 			auto *rmc = (XrEventDataRenderingModeChangedDXR *)&event;
+			// Re-read the table first (it can change with the mode); the
+			// event's index stays authoritative.
+			EnumerateRenderingModes(xr);
 			if (rmc->currentModeIndex < xr.renderingModeCount) {
 				LOG_INFO("Rendering mode changed: %u -> %u", rmc->previousModeIndex,
 				         rmc->currentModeIndex);
 				xr.currentRenderingMode = rmc->currentModeIndex;
 			}
+		} else if (event.type ==
+		           (XrStructureType)XR_TYPE_EVENT_DATA_RENDERING_MODE_TABLE_CHANGED_DXR) {
+			// v27 (ADR-066): the table changed under an unchanged active index
+			// (a live 3D-mode switch, or the window moved to another screen).
+			// Re-read it and adopt the event's index; the per-frame tiling
+			// follows the re-read arrays. The swapchain is NOT recreated: it
+			// was sized at the worst case (INV-4.2, INV-4.9). The
+			// RECREATE_SWAPCHAINS bit is reserved and never acted on.
+			auto *te = (XrEventDataRenderingModeTableChangedDXR *)&event;
+			EnumerateRenderingModes(xr);
+			if (te->activeModeIndex < xr.renderingModeCount)
+				xr.currentRenderingMode = te->activeModeIndex;
+			LOG_INFO("Rendering mode table changed (active %u, flags 0x%llx)", te->activeModeIndex,
+			         (unsigned long long)te->flags);
 		}
 		event = {XR_TYPE_EVENT_DATA_BUFFER};
 	}
