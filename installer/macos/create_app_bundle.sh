@@ -59,6 +59,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <string>${BUNDLE_DISPLAY_NAME}</string>
     <key>CFBundleDisplayName</key>
     <string>${BUNDLE_DISPLAY_NAME}</string>
+    <key>CFBundleIconFile</key>
+    <string>EarthView</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -95,6 +97,16 @@ if [ -f "$ARTIFACT_DIR/assets/google_logo.png" ]; then
 fi
 if [ -d "$ARTIFACT_DIR/displayxr" ]; then
     cp -R "$ARTIFACT_DIR/displayxr/." "$APP_BUNDLE/Contents/Resources/displayxr/"
+fi
+
+# --- App icon (.icns) ---
+# The committed DisplayXR brand v3 icon (installer/macos/EarthView.icns).
+# CFBundleIconFile in Info.plist points at "EarthView".
+ICON_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/EarthView.icns"
+if [ -f "$ICON_SRC" ]; then
+    cp "$ICON_SRC" "$APP_BUNDLE/Contents/Resources/EarthView.icns"
+else
+    echo "Warning: $ICON_SRC not found — .app will have no custom icon" >&2
 fi
 
 # --- Resources/lib: bundled support dylibs ---
