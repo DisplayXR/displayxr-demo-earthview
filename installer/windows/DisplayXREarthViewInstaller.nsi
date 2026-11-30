@@ -121,9 +121,15 @@ ShowUninstDetails show
 
 !define MUI_ABORTWARNING
 
-; Installer / wizard / uninstaller icon — the demo's own (rounded) app logo.
+; Installer / uninstaller icons + wizard artwork — DisplayXR brand v3. The
+; uninstaller uses the desaturated twin of the app icon.
 !define MUI_ICON   "${SOURCE_DIR}\windows\displayxr\earthview_icon.ico"
-!define MUI_UNICON "${SOURCE_DIR}\windows\displayxr\earthview_icon.ico"
+!define MUI_UNICON "${SOURCE_DIR}\windows\displayxr\earthview_icon_uninstall.ico"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "${SOURCE_DIR}\installer\assets\nsis_header.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP   "${SOURCE_DIR}\installer\assets\nsis_welcome.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${SOURCE_DIR}\installer\assets\nsis_welcome.bmp"
 !define MUI_WELCOMEPAGE_TITLE "DisplayXR EarthView Demo Setup"
 !define MUI_WELCOMEPAGE_TEXT "This will install the EarthView reference demo for the DisplayXR runtime.$\r$\n$\r$\nEarthView streams Google Photorealistic 3D Tiles and needs your own Google Map Tiles API key at runtime.$\r$\n$\r$\nThe DisplayXR runtime must be installed first."
 
