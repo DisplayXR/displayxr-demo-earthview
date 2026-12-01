@@ -53,6 +53,8 @@ add_library(tile_renderer STATIC
     geo_math.cpp
     tile_engine.h
     tile_engine.cpp
+    sample_guard.h
+    sample_guard.cpp          # keyless Paris sample: soft bounds + edge hint
     tile_renderer.h
     tile_renderer.cpp
     tile_raycast.h

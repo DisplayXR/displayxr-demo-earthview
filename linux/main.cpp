@@ -41,7 +41,8 @@
 // file-open by design: EarthView streams tiles, there is no model to load.
 //
 // API KEY — as windows/main.cpp's ShowApiKeyDialog + the macOS key card: a
-// keyless start opens the "Google Map Tiles API key" dialog, and Ctrl+K opens
+// keyless start opens the bundled Paris sample (the window title offers
+// Ctrl+K; with no sample it opens the "Google Map Tiles API key" dialog), and Ctrl+K opens
 // it any time to change the key. It is an async zenity --entry (kdialog
 // --inputbox fallback) child polled each frame, so the frame loop never
 // blocks; the key is validated against Google on a worker thread
@@ -90,6 +91,7 @@
 #include "projection_depth.h"
 
 #include "geo_math.h"
+#include "sample_guard.h"
 #include "tile_engine.h"
 #include "tile_renderer.h"
 #include "earthview_cursor_depth.h" // depth-aware cursor (XR_DXR_cursor_depth): runtime-drawn, tile ray cast
@@ -811,6 +813,10 @@ CleanupOpenXR(AppXrSession &xr)
 static TileRenderer g_tileRenderer;
 static TileEngine g_tileEngine;
 static geo::GeoNav g_geoNav;
+// Keyless Paris sample: soft bounds + the once-per-episode edge hint. Linux
+// has no in-window chrome, so the sample line, the hint and the attribution
+// live in the window title (keydlg::IdleTitle) and Ctrl+K is the "Add key".
+static earthview::SampleGuard g_sampleGuard;
 static bool g_tilesActive = false;
 static bool g_tileRendererReady = false; // the engine can (late-)init
 static std::vector<TileRenderer::DrawItem> g_drawList;
@@ -1178,11 +1184,11 @@ static int32_t g_firstClickX = 0, g_firstClickY = 0;
 namespace keydlg {
 
 // Dialog title = the macOS card heading (zenity 4 also shows it in-body).
-constexpr const char *kTitle = "Google Map Tiles API key required";
+constexpr const char *kTitle = "Google Map Tiles API key";
 constexpr const char *kBody =
-    "EarthView streams Google Photorealistic 3D Tiles, which needs your own "
-    "Map Tiles API key. Paste it below, or get one from the Google Cloud "
-    "Console (enable the “Map Tiles API”, then create an API key).";
+    "Your own Google Map Tiles API key unlocks the whole globe. Paste it below, "
+    "or get one in the Google Cloud Console: enable the “Map Tiles API”, then "
+    "create a key. Google requires a Cloud project with billing turned on.";
 constexpr const char *kConsoleUrl = "https://console.cloud.google.com/google/maps-apis/api-list";
 constexpr const char *kGetKeyLabel = "Get a Key…";
 constexpr const char *kRemoveLabel = "Remove key";
@@ -1227,6 +1233,20 @@ SetTitle(const char *suffix)
 	if (suffix && *suffix)
 		t += std::string(" — ") + suffix;
 	g_window.set_title(t.c_str());
+}
+
+// The title suffix when nothing transient is showing: the sample line (or its
+// edge hint) with the data attribution, "" on Google tiles, else the no-key
+// nudge.
+static std::string
+IdleTitle()
+{
+	if (g_tilesActive && g_tileEngine.usingSample()) {
+		return std::string(g_sampleGuard.hintVisible() ? earthview::SampleGuard::hintText()
+		                                               : earthview::SampleGuard::chipText()) +
+		       " (Ctrl+K) · " + earthview::SampleGuard::attributionShort();
+	}
+	return g_tilesActive ? "" : "no API key (Ctrl+K to enter one)";
 }
 
 static bool
@@ -1474,7 +1494,7 @@ OnDialogClosed(int code)
 	// Close / window closed.
 	s_prefill.clear();
 	LOG_INFO("key dialog: closed%s", g_tilesActive ? "" : " — no key, tiles stay off (Ctrl+K to enter one)");
-	SetTitle(g_tilesActive ? "" : "no API key (Ctrl+K to enter one)");
+	SetTitle(IdleTitle().c_str());
 }
 
 // Once per frame, on the frame-loop thread. Never blocks.
@@ -1512,7 +1532,7 @@ Poll()
 		if (!p->ok) {
 			LOG_WARN("key dialog: key rejected — %s", p->err.c_str());
 			s_prefill = p->key;
-			SetTitle(g_tilesActive ? "" : "no API key (Ctrl+K to enter one)");
+			SetTitle(IdleTitle().c_str());
 			Open(p->err);
 			return;
 		}
@@ -1882,7 +1902,13 @@ main(int argc, char **argv)
 		} else {
 			g_tileRendererReady = true;
 			g_tilesActive = g_tileEngine.init(&g_tileRenderer);
-			if (g_tilesActive) {
+			g_geoNav.sampleMode = g_tileEngine.usingSample();
+			if (g_geoNav.sampleMode) {
+				// Keyless first launch: open on the bundled Paris sample, no
+				// dialog — the title says how to add a key (Ctrl+K).
+				LOG_INFO("No Google Map Tiles API key — opening the bundled Paris sample");
+				keydlg::SetTitle(keydlg::IdleTitle().c_str());
+			} else if (g_tilesActive) {
 				// Which store won (never the key itself — its last 4 only).
 				const std::string k = earthviewGetApiKey();
 				const char *env = getenv("GOOGLE_MAPS_API_KEY");
@@ -1894,8 +1920,8 @@ main(int argc, char **argv)
 				LOG_INFO("API key …%s from %s",
 				         k.size() > 4 ? k.substr(k.size() - 4).c_str() : "", src.c_str());
 			} else {
-				LOG_WARN("No Google Map Tiles API key (GOOGLE_MAPS_API_KEY / %s) "
-				         "— opening the key dialog.",
+				LOG_WARN("No Google Map Tiles API key (GOOGLE_MAPS_API_KEY / %s) and no "
+				         "bundled sample — opening the key dialog.",
 				         earthviewKeyConfigPath().c_str());
 				keydlg::Open();
 			}
@@ -1934,9 +1960,14 @@ main(int argc, char **argv)
 		// TileEngine::init() drops any previous tileset itself.
 		keydlg::Poll();
 		if (keydlg::TakeApply()) {
+			const bool wasSample = g_geoNav.sampleMode;
 			g_tilesActive = g_tileRendererReady && g_tileEngine.init(&g_tileRenderer);
+			g_geoNav.sampleMode = g_tileEngine.usingSample();
+			if (wasSample && !g_geoNav.sampleMode)
+				g_geoNav.frameBookmark(0);
 			LOG_INFO("API key entered — engine %s", g_tilesActive ? "started" : "init failed");
-			keydlg::SetTitle(g_tilesActive ? "" : "API key saved, tile engine failed to start");
+			keydlg::SetTitle(g_tilesActive ? keydlg::IdleTitle().c_str()
+			                               : "API key saved, tile engine failed to start");
 		}
 
 		// Assert the startup rendering mode ONCE, the first frame the session
@@ -1962,6 +1993,17 @@ main(int argc, char **argv)
 		double deltaTime = std::chrono::duration<double>(now - lastTime).count();
 		lastTime = now;
 		UpdateGeoNav(deltaTime);
+		// Keyless sample: ease back toward its bounds; the edge hint shows in
+		// the title (no modal, once per edge episode).
+		{
+			const bool onSample = g_tilesActive && g_tileEngine.usingSample();
+			const bool hintWas = g_sampleGuard.hintVisible();
+			g_sampleGuard.update(g_geoNav, deltaTime, onSample);
+			if (onSample && g_sampleGuard.hintVisible() != hintWas && !keydlg::Busy()) {
+				LOG_INFO("Sample edge hint %s", hintWas ? "hidden" : "shown");
+				keydlg::SetTitle(keydlg::IdleTitle().c_str());
+			}
+		}
 
 		XrFrameState frameState = {XR_TYPE_FRAME_STATE};
 		if (XR_FAILED(xrWaitFrame(xr.session, nullptr, &frameState)))

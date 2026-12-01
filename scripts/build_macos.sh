@@ -115,6 +115,12 @@ fi
 if [ -d "$REPO_ROOT/macos/displayxr" ]; then
     cp -R "$REPO_ROOT/macos/displayxr/." "$ARTIFACT_DIR/displayxr/"
 fi
+# The keyless Paris sample (cmake/ParisSample.cmake copies it next to the exe).
+if [ -f "$(dirname "$BIN")/paris_sample/tileset.json" ]; then
+    cp -R "$(dirname "$BIN")/paris_sample" "$ARTIFACT_DIR/paris_sample"
+else
+    echo "Warning: no Paris sample next to $BIN — the app will ask for a key on first launch" >&2
+fi
 
 # Bundled OpenXR loader (built from source above).
 cp -P "$OPENXR_DIR"/lib/libopenxr_loader*.dylib "$ARTIFACT_DIR/lib/"

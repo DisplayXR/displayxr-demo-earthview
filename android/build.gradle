@@ -260,6 +260,59 @@ android {
 }
 
 // ---------------------------------------------------------------------------
+// Keyless Paris sample (IGN open data, Licence Ouverte 2.0).
+//
+// The same pinned zip the desktop legs fetch (paris_sample.lock at the repo
+// root: url + sha256), unpacked into a generated assets dir so the APK ships
+// assets/paris_sample/. MainActivity copies it to filesDir on first launch
+// (cesium reads files, not APK assets) and hands the path to native.
+// Downloaded at EXECUTION time (preBuild), never at configuration time.
+//   -PparisSampleZip=<path> / EARTHVIEW_PARIS_SAMPLE_ZIP  use a local zip
+//   -PearthviewBundleSample=false                          ship without it
+// ---------------------------------------------------------------------------
+def parisSampleLock = new Properties()
+file("${rootDir}/paris_sample.lock").withInputStream { parisSampleLock.load(it) }
+def parisSampleOut = layout.buildDirectory.dir('generated/parisSample/assets')
+def bundleParisSample = (project.findProperty('earthviewBundleSample') ?: 'true').toString() != 'false'
+
+def fetchParisSample = tasks.register('fetchParisSample') {
+    def lockUrl = parisSampleLock.getProperty('url')
+    def lockSha = parisSampleLock.getProperty('sha256')
+    def localZip = project.findProperty('parisSampleZip') ?: System.getenv('EARTHVIEW_PARIS_SAMPLE_ZIP')
+    inputs.property('sha256', lockSha)
+    outputs.dir(parisSampleOut)
+    doLast {
+        def outDir = parisSampleOut.get().asFile
+        def zip = new File(temporaryDir, 'paris_sample.zip')
+        if (localZip) {
+            zip.bytes = file(localZip).bytes
+        } else {
+            logger.lifecycle("Downloading the Paris sample: ${lockUrl}")
+            new URL(lockUrl).withInputStream { i -> zip.withOutputStream { it << i } }
+        }
+        def md = java.security.MessageDigest.getInstance('SHA-256')
+        zip.withInputStream { i ->
+            byte[] buf = new byte[1 << 16]
+            int n
+            while ((n = i.read(buf)) > 0) md.update(buf, 0, n)
+        }
+        def got = md.digest().encodeHex().toString()
+        if (got != lockSha) {
+            throw new GradleException("Paris sample SHA-256 mismatch: expected ${lockSha}, got ${got}")
+        }
+        project.delete(outDir)
+        project.copy { from zipTree(zip); into outDir }
+        if (!new File(outDir, 'paris_sample/tileset.json').exists()) {
+            throw new GradleException('Paris sample zip has no paris_sample/tileset.json')
+        }
+    }
+}
+if (bundleParisSample) {
+    android.sourceSets.main.assets.srcDir(parisSampleOut.get().asFile)
+    tasks.named('preBuild') { dependsOn fetchParisSample }
+}
+
+// ---------------------------------------------------------------------------
 // DisplayXR client wake library.
 //
 // WHY THIS APP NEEDS IT. On some OEM Android builds a client cannot reach the

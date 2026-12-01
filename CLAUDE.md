@@ -55,6 +55,16 @@ third_party/cesium-native/  # v0.61.0 clone (gitignored; see README)
 (gitignored). One root.json request per launch ≈ free tier. Attribution HUD
 (Google logo + per-tile copyright) is **launch-blocking policy** — always on.
 
+**Keyless = the bundled Paris sample** (`docs/paris-sample.md`): IGN open data
+(Licence Ouverte 2.0) as a local 3D Tiles set, fetched at build time from the
+pin in `paris_sample.lock` (SHA-256 checked) and placed next to the exe. No
+key dialog on launch; a chip offers it. `tiles_common/sample_guard.*` owns the
+soft bounds + once-per-episode edge hint; `GeoNav::sampleMode` keeps every
+bookmark on the sample. Its tile transforms are in the glTF Y-up frame because
+the renderer composes `yUpToZUp() * getTransform()`. Dev: `EARTHVIEW_SAMPLE=1`
+forces it with a key set; `HOME=<empty dir>` + unset `GOOGLE_MAPS_API_KEY`
+reproduces a keyless first launch on macOS without touching your saved key.
+
 ## Build & run (macOS)
 
 ```bash

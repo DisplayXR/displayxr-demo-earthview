@@ -43,6 +43,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -102,6 +103,12 @@ class MainActivity : NativeActivity() {
 
     // Joined data-provider credits for the attribution overlay (logo is local).
     private external fun nativeGetAttribution(): String
+
+    // Keyless Paris sample: where it was unpacked (before bring-up), and what
+    // to show — 0 = not on the sample, 1 = sample chip, 2 = chip + edge hint.
+    private external fun nativeSetSampleDir(dir: String)
+    private external fun nativeSampleState(): Int
+    private external fun nativeDismissSampleHint()
 
     private val prefs: SharedPreferences by lazy { getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
@@ -214,7 +221,38 @@ class MainActivity : NativeActivity() {
     // copies happened. See runtime#1453 / #1454.
 
 
+    // The APK's assets/paris_sample → filesDir (cesium reads plain files), redone
+    // only when the APK changes. Synchronous: it must exist before native
+    // bring-up looks for it, and it is a one-time copy per install/update.
+    private fun prepareSample() {
+        try {
+            val names = assets.list("paris_sample") ?: return
+            if (names.isEmpty()) return
+            val dest = java.io.File(filesDir, "paris_sample")
+            val stamp = java.io.File(dest, ".apk_stamp")
+            val apkStamp = packageManager.getPackageInfo(packageName, 0).lastUpdateTime.toString()
+            if (!(stamp.exists() && stamp.readText() == apkStamp)) {
+                dest.deleteRecursively()
+                copyAssetDir("paris_sample", dest)
+                stamp.writeText(apkStamp)
+            }
+            nativeSetSampleDir(dest.absolutePath)
+        } catch (_: Throwable) {}
+    }
+
+    private fun copyAssetDir(path: String, dest: java.io.File) {
+        val children = assets.list(path) ?: emptyArray()
+        if (children.isEmpty()) {
+            dest.parentFile?.mkdirs()
+            assets.open(path).use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
+            return
+        }
+        dest.mkdirs()
+        for (c in children) copyAssetDir("$path/$c", java.io.File(dest, c))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        prepareSample()
         // Hand any saved key to native BEFORE bring-up so tiles_init finds it.
         prefs.getString(PREF_API_KEY, null)?.takeIf { it.isNotEmpty() }?.let {
             try { nativeSetApiKey(it) } catch (_: Throwable) {}
@@ -229,8 +267,10 @@ class MainActivity : NativeActivity() {
     }
 
     // ── Map Tiles API key ───────────────────────────────────────────────────
-    // After bring-up, if the tileset isn't streaming and we have no saved key,
-    // prompt for one. Also kicks the attribution overlay once tiles are live.
+    // After bring-up, if nothing is streaming (no key AND no bundled sample)
+    // prompt for one. Keyless with the sample there is no prompt: the sample
+    // chip offers the key instead. Also kicks the attribution overlay once
+    // tiles are live.
     private fun watchForKeyAndAttribution() {
         val handler = Handler(Looper.getMainLooper())
         handler.postDelayed(
@@ -281,9 +321,10 @@ class MainActivity : NativeActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Google Map Tiles API key")
                 .setMessage(
-                    "EarthView streams Google Photorealistic 3D Tiles, which need " +
-                        "your own Map Tiles API key. Paste it below, or get one from " +
-                        "the Google Cloud Console (enable “Map Tiles API”).",
+                    "Your own Google Map Tiles API key unlocks the whole globe. Paste " +
+                        "it below, or get one in the Google Cloud Console: enable the " +
+                        "“Map Tiles API”, then create a key. Google requires a Cloud " +
+                        "project with billing turned on.",
                 )
                 .setView(container)
                 .setCancelable(current != null)
@@ -356,6 +397,7 @@ class MainActivity : NativeActivity() {
     // weave window.
     private var attrBar: LinearLayout? = null
     private var attrText: TextView? = null
+    private var attrLogo: ImageView? = null
     private val attrHandler = Handler(Looper.getMainLooper())
 
     private fun ensureAttributionOverlay() {
@@ -382,6 +424,7 @@ class MainActivity : NativeActivity() {
                 text = "Google"
                 maxLines = 2
             }
+            attrLogo = logo
             bar.addView(logo)
             bar.addView(attrText)
             val wlp = WindowManager.LayoutParams().apply {
@@ -409,10 +452,86 @@ class MainActivity : NativeActivity() {
     private fun refreshAttribution() {
         try {
             val credits = nativeGetAttribution()
-            attrText?.text = if (credits.isNullOrEmpty()) "Google" else "Google  ·  $credits"
+            val sample = try { nativeSampleState() } catch (_: Throwable) { 0 }
+            if (sample > 0) {
+                // The bundled sample is IGN data, not Google's: no Google logo.
+                attrLogo?.visibility = View.GONE
+                attrText?.text = "Paris sample  ·  $credits"
+            } else {
+                attrLogo?.visibility = View.VISIBLE
+                attrText?.text = if (credits.isNullOrEmpty()) "Google" else "Google  ·  $credits"
+            }
+            updateSampleChrome(sample)
             attrHandler.removeCallbacks(refreshRunnable)
-            attrHandler.postDelayed(refreshRunnable, 2000)
+            attrHandler.postDelayed(refreshRunnable, 1000)
         } catch (_: Throwable) {}
+    }
+
+    // ── Keyless sample chrome ───────────────────────────────────────────────
+    // A small chip at the top ("Sample: Paris…" + Add key), and the gentle edge
+    // hint above the attribution strip. Both are their own touchable windows
+    // (the attribution strip is not touchable); neither is modal, and native
+    // decides when the hint shows (once per edge episode).
+    private var sampleChip: View? = null
+    private var edgeHint: View? = null
+
+    private fun makeNotice(text: String, gravity: Int, yDp: Int, onAdd: () -> Unit): View? {
+        return try {
+            val density = resources.displayMetrics.density
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                this.gravity = Gravity.CENTER_VERTICAL
+                setPadding((12 * density).toInt(), (6 * density).toInt(),
+                    (8 * density).toInt(), (6 * density).toInt())
+                background = GradientDrawable().apply {
+                    setColor(0x99000000.toInt())
+                    cornerRadius = 10 * density
+                }
+            }
+            row.addView(TextView(this).apply {
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                this.text = text
+                maxLines = 2
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(Button(this).apply {
+                this.text = "Add key"
+                isAllCaps = false
+                setOnClickListener { onAdd() }
+            })
+            val wlp = WindowManager.LayoutParams().apply {
+                width = (resources.displayMetrics.widthPixels * 0.6f).toInt()
+                height = WindowManager.LayoutParams.WRAP_CONTENT
+                this.gravity = gravity
+                y = (yDp * density).toInt()
+                type = WindowManager.LayoutParams.TYPE_APPLICATION
+                flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                format = PixelFormat.TRANSLUCENT
+            }
+            row.visibility = View.GONE
+            windowManager.addView(row, wlp)
+            row
+        } catch (_: Throwable) { null }
+    }
+
+    private fun openKeyFromSample() {
+        try { nativeDismissSampleHint() } catch (_: Throwable) {}
+        showKeyDialog(prefs.getString(PREF_API_KEY, null) ?: "")
+    }
+
+    private fun updateSampleChrome(state: Int) {
+        if (state > 0 && sampleChip == null) {
+            sampleChip = makeNotice(
+                "Sample: Paris. Add a Google key to explore the whole globe",
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL, 12) { openKeyFromSample() }
+            edgeHint = makeNotice(
+                "You've reached the edge of the sample. Add a Google Maps key to load " +
+                    "the rest of the world",
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 44) { openKeyFromSample() }
+        }
+        sampleChip?.visibility = if (state > 0) View.VISIBLE else View.GONE
+        edgeHint?.visibility = if (state == 2) View.VISIBLE else View.GONE
     }
 
     private fun showControlsHint() {
@@ -446,6 +565,11 @@ class MainActivity : NativeActivity() {
         attrHandler.removeCallbacks(refreshRunnable)
         attrBar?.let { try { windowManager.removeViewImmediate(it) } catch (_: Throwable) {} }
         attrBar = null
+        for (v in listOf(sampleChip, edgeHint)) {
+            v?.let { try { windowManager.removeViewImmediate(it) } catch (_: Throwable) {} }
+        }
+        sampleChip = null
+        edgeHint = null
         super.onDestroy()
     }
 }

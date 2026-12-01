@@ -18,18 +18,26 @@ attribution HUD. Windows (M2) and Android (M3) follow. Full design and
 milestones: [PRD.md](PRD.md). Rendering/coordinate internals:
 [docs/rendering-notes.md](docs/rendering-notes.md).
 
-## Google Map Tiles API key (required)
+## Google Map Tiles API key (for the whole globe)
 
-EarthView streams tiles from Google with the user's own key, which needs the
-**Map Tiles API** enabled on a Google Cloud project with billing set up (Cloud
-Console → APIs & Services → enable “Map Tiles API” → Credentials → API key).
+EarthView streams the whole globe from Google with the user's own key, which
+needs the **Map Tiles API** enabled on a Google Cloud project with billing set
+up (Cloud Console → APIs & Services → enable “Map Tiles API” → Credentials →
+API key).
 
 **End users** never set anything up front: installers ship no key and ask for
-none. On first launch the app opens a key-entry dialog (macOS card, Win32
-dialog, Android dialog, Linux zenity/kdialog prompt) with a *Get a Key…*
-button. The key is validated with Google before it is saved per-user, and
-`Ctrl+K` / `⌘K` reopens the dialog to change or remove it. Without a key the
-app stays up and does not crash. Details: [docs/api-key.md](docs/api-key.md).
+none. Without a key the app opens on a **built-in 3D sample of Paris** around
+the Eiffel Tower ([docs/paris-sample.md](docs/paris-sample.md)), with a small
+chip that offers to add a key. Moving past the edge of the sample eases the
+view back and shows a one-time hint, never a modal. *Add key* (or `Ctrl+K` /
+`⌘K`, long-press on Android) opens the key dialog (macOS card, Win32 dialog,
+Android dialog, Linux zenity/kdialog prompt) with a *Get a Key…* button. The
+key is validated with Google before it is saved per-user; the same dialog
+changes or removes it. Details: [docs/api-key.md](docs/api-key.md).
+
+The sample is IGN open data (Licence Ouverte 2.0), not Google data; its
+attribution is on screen whenever it is. `EARTHVIEW_SAMPLE=1` opens it even
+when a key is set.
 
 **Developers** can override the saved key:
 

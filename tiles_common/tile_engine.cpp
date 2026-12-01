@@ -39,6 +39,18 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 namespace {
 
@@ -217,6 +229,173 @@ private:
 	std::shared_ptr<CesiumAsync::IAssetAccessor> _inner;
 	std::string _key;
 };
+
+// Serves `file://` URLs from disk (the bundled sample) and forwards every
+// other URL to the network accessor. Done here rather than relying on libcurl's
+// file:// support, which differs between the desktop and Android curl builds.
+class FileOrNetworkAccessor : public CesiumAsync::IAssetAccessor
+{
+public:
+	explicit FileOrNetworkAccessor(std::shared_ptr<CesiumAsync::IAssetAccessor> inner)
+	    : _inner(std::move(inner))
+	{
+	}
+
+	CesiumAsync::Future<std::shared_ptr<CesiumAsync::IAssetRequest>>
+	get(const CesiumAsync::AsyncSystem &asyncSystem, const std::string &url,
+	    const std::vector<THeader> &headers = {}) override
+	{
+		if (url.rfind("file://", 0) != 0) {
+			return _inner->get(asyncSystem, url, headers);
+		}
+		return asyncSystem.runInWorkerThread([url]() -> std::shared_ptr<CesiumAsync::IAssetRequest> {
+			return std::make_shared<FileRequest>(url);
+		});
+	}
+
+	CesiumAsync::Future<std::shared_ptr<CesiumAsync::IAssetRequest>>
+	request(const CesiumAsync::AsyncSystem &asyncSystem, const std::string &verb,
+	        const std::string &url, const std::vector<THeader> &headers = {},
+	        const std::span<const std::byte> &payload = {}) override
+	{
+		if (url.rfind("file://", 0) == 0 && verb == "GET") {
+			return get(asyncSystem, url, headers);
+		}
+		return _inner->request(asyncSystem, verb, url, headers, payload);
+	}
+
+	void
+	tick() noexcept override
+	{
+		_inner->tick();
+	}
+
+private:
+	class FileResponse : public CesiumAsync::IAssetResponse
+	{
+	public:
+		uint16_t statusCode() const override { return status; }
+		std::string contentType() const override { return {}; }
+		const CesiumAsync::HttpHeaders &headers() const override { return hdrs; }
+		std::span<const std::byte> data() const override { return {bytes.data(), bytes.size()}; }
+
+		uint16_t status = 404;
+		CesiumAsync::HttpHeaders hdrs;
+		std::vector<std::byte> bytes;
+	};
+
+	class FileRequest : public CesiumAsync::IAssetRequest
+	{
+	public:
+		explicit FileRequest(std::string url) : _url(std::move(url))
+		{
+			std::ifstream f(pathFromFileUrl(_url), std::ios::binary);
+			if (f) {
+				f.seekg(0, std::ios::end);
+				const std::streamoff n = f.tellg();
+				f.seekg(0, std::ios::beg);
+				if (n >= 0) {
+					_resp.bytes.resize((size_t)n);
+					if (f.read(reinterpret_cast<char *>(_resp.bytes.data()), n)) {
+						_resp.status = 200;
+					} else {
+						_resp.bytes.clear();
+					}
+				}
+			}
+		}
+		const std::string &method() const override { return _method; }
+		const std::string &url() const override { return _url; }
+		const CesiumAsync::HttpHeaders &headers() const override { return _hdrs; }
+		const CesiumAsync::IAssetResponse *response() const override { return &_resp; }
+
+	private:
+		std::string _method = "GET";
+		std::string _url;
+		CesiumAsync::HttpHeaders _hdrs;
+		FileResponse _resp;
+	};
+
+	static std::string
+	pathFromFileUrl(const std::string &url)
+	{
+		std::string p = url.substr(7); // strip "file://"
+		if (size_t q = p.find_first_of("?#"); q != std::string::npos) {
+			p.resize(q);
+		}
+		std::string out;
+		out.reserve(p.size());
+		for (size_t i = 0; i < p.size(); ++i) {
+			if (p[i] == '%' && i + 2 < p.size() && std::isxdigit((unsigned char)p[i + 1]) &&
+			    std::isxdigit((unsigned char)p[i + 2])) {
+				out.push_back((char)std::stoi(p.substr(i + 1, 2), nullptr, 16));
+				i += 2;
+			} else {
+				out.push_back(p[i]);
+			}
+		}
+#ifdef _WIN32
+		// file:///C:/dir → C:/dir
+		if (out.size() > 2 && out[0] == '/' && out[2] == ':') {
+			out.erase(0, 1);
+		}
+#endif
+		return out;
+	}
+
+	std::shared_ptr<CesiumAsync::IAssetAccessor> _inner;
+};
+
+// Absolute path → file:// URL (forward slashes, spaces etc. percent-encoded).
+std::string
+fileUrlFromPath(const std::filesystem::path &p)
+{
+	std::string s = p.generic_string();
+	std::string out = "file://";
+	if (!s.empty() && s[0] != '/') {
+		out += '/'; // Windows drive path
+	}
+	static const char *hex = "0123456789ABCDEF";
+	for (unsigned char c : s) {
+		if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' || c == '~' ||
+		    c == ':') {
+			out.push_back((char)c);
+		} else {
+			out.push_back('%');
+			out.push_back(hex[c >> 4]);
+			out.push_back(hex[c & 15]);
+		}
+	}
+	return out;
+}
+
+std::filesystem::path
+executableDir()
+{
+#if defined(_WIN32)
+	wchar_t buf[MAX_PATH * 4] = {0};
+	DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof(buf) / sizeof(buf[0])));
+	if (n == 0) {
+		return {};
+	}
+	return std::filesystem::path(buf).parent_path();
+#elif defined(__APPLE__)
+	char buf[4096];
+	uint32_t size = sizeof(buf);
+	if (_NSGetExecutablePath(buf, &size) != 0) {
+		return {};
+	}
+	std::error_code ec;
+	auto p = std::filesystem::canonical(buf, ec);
+	return ec ? std::filesystem::path(buf).parent_path() : p.parent_path();
+#elif defined(__linux__) && !defined(__ANDROID__)
+	std::error_code ec;
+	auto p = std::filesystem::read_symlink("/proc/self/exe", ec);
+	return ec ? std::filesystem::path() : p.parent_path();
+#else
+	return {};
+#endif
+}
 
 std::string
 stripHtml(const std::string &html)
@@ -469,15 +648,80 @@ TileEngine::TileEngine() : impl_(std::make_unique<Impl>()) {}
 
 TileEngine::~TileEngine() = default;
 
+const char *const kEarthviewSampleAttribution =
+    "Sample data: IGN BD ORTHO & LiDAR HD, Licence Ouverte 2.0";
+
+std::string
+earthviewSampleDir()
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	auto has = [&ec](const fs::path &d) { return fs::is_regular_file(d / "tileset.json", ec); };
+	if (const char *env = std::getenv("EARTHVIEW_SAMPLE_DIR"); env && *env) {
+		return has(env) ? fs::absolute(env, ec).string() : std::string();
+	}
+	const fs::path exe = executableDir();
+	if (exe.empty()) {
+		return {};
+	}
+	for (const fs::path &d : {
+	         exe / "paris_sample",                                         // Windows, dev builds
+	         exe / ".." / "Resources" / "paris_sample",                    // macOS .app
+	         exe / ".." / "share" / "displayxr-earthview" / "paris_sample", // Linux install
+	     }) {
+		if (has(d)) {
+			return fs::weakly_canonical(d, ec).string();
+		}
+	}
+	return {};
+}
+
 bool
 TileEngine::init(Cesium3DTilesSelection::IPrepareRendererResources *prepare)
 {
-	using namespace Cesium3DTilesSelection;
-
 	key_ = earthviewGetApiKey();
-	if (key_.empty()) {
-		return false; // app stays up — first-run card (PRD §7.4)
+	const char *forceSample = std::getenv("EARTHVIEW_SAMPLE");
+	const bool wantSample = forceSample && *forceSample && *forceSample != '0';
+	if (key_.empty() || wantSample) {
+		// No key: open the bundled sample instead of a blank screen. If it is
+		// missing too, the app stays up and shows the key card (PRD §7.4).
+		return initSample(prepare);
 	}
+	const std::string url = "https://tile.googleapis.com/v1/3dtiles/root.json?key=" + key_;
+	if (!createTileset(prepare, url, /*injectKey=*/true)) {
+		return false;
+	}
+	source_ = TileSource::Google;
+	attribution_ = AttributionInfo{};
+	return true;
+}
+
+bool
+TileEngine::initSample(Cesium3DTilesSelection::IPrepareRendererResources *prepare)
+{
+	const std::string dir = earthviewSampleDir();
+	if (dir.empty()) {
+		shutdown();
+		source_ = TileSource::None;
+		return false;
+	}
+	const std::string url = fileUrlFromPath(std::filesystem::path(dir) / "tileset.json");
+	if (!createTileset(prepare, url, /*injectKey=*/false)) {
+		source_ = TileSource::None;
+		return false;
+	}
+	source_ = TileSource::Sample;
+	attribution_ = AttributionInfo{};
+	attribution_.credits.push_back(kEarthviewSampleAttribution);
+	return true;
+}
+
+bool
+TileEngine::createTileset(Cesium3DTilesSelection::IPrepareRendererResources *prepare,
+                          const std::string &url,
+                          bool injectKey)
+{
+	using namespace Cesium3DTilesSelection;
 
 	// Re-callable: changing the key mid-session (via the entry card) drops the
 	// old tileset first so we don't leak it / double-register content types.
@@ -490,8 +734,12 @@ TileEngine::init(Cesium3DTilesSelection::IPrepareRendererResources *prepare)
 	// and every glb tile silently fails into the JSON tileset parser.
 	Cesium3DTilesContent::registerAllTileContentTypes();
 
-	auto pAccessor = std::make_shared<KeyInjectingAccessor>(
-	    std::make_shared<CesiumCurl::CurlAssetAccessor>(curlOptions()), key_);
+	std::shared_ptr<CesiumAsync::IAssetAccessor> network =
+	    std::make_shared<CesiumCurl::CurlAssetAccessor>(curlOptions());
+	if (injectKey) {
+		network = std::make_shared<KeyInjectingAccessor>(network, key_);
+	}
+	auto pAccessor = std::make_shared<FileOrNetworkAccessor>(network);
 	impl_->credits = std::make_shared<CesiumUtility::CreditSystem>();
 
 	// Non-owning: TileRenderer is owned by the app and outlives the engine.
@@ -515,7 +763,6 @@ TileEngine::init(Cesium3DTilesSelection::IPrepareRendererResources *prepare)
 	// already bounds the load; disable it.
 	options.enableFogCulling = false;
 
-	const std::string url = "https://tile.googleapis.com/v1/3dtiles/root.json?key=" + key_;
 	impl_->tileset = std::make_unique<Tileset>(externals, url, options);
 	return true;
 }
@@ -586,6 +833,16 @@ TileEngine::update(const geo::GeoCamera &cam, double viewW, double viewH, double
 const AttributionInfo &
 TileEngine::attribution()
 {
+	if (source_ == TileSource::Sample) {
+		// One fixed credit for the whole sample (always shown, even before
+		// the first tile lands); only the load counters move.
+		if (impl_->lastResult) {
+			attribution_.tilesInFlight = (int)(impl_->lastResult->workerThreadTileLoadQueueLength +
+			                                   impl_->lastResult->mainThreadTileLoadQueueLength);
+		}
+		attribution_.renderTiles = lastRenderTiles_;
+		return attribution_;
+	}
 	if (!impl_->lastResult || !impl_->credits ||
 	    (frameCounter_ % kAttributionEveryNFrames) != 0) {
 		return attribution_;

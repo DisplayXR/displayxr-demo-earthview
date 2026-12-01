@@ -67,6 +67,7 @@
 #include "tile_renderer.h"
 #include "earthview_cursor_depth.h" // depth-aware cursor (XR_DXR_cursor_depth): runtime-drawn, tile ray cast
 #include "geo_math.h"
+#include "sample_guard.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -179,6 +180,8 @@ static NSUInteger g_savedWindowStyle = 0;
 static TileRenderer g_tileRenderer;
 static TileEngine g_tileEngine;
 static geo::GeoNav g_geoNav;
+// Keyless Paris sample: soft bounds + the once-per-episode edge hint.
+static earthview::SampleGuard g_sampleGuard;
 static bool g_tilesActive = false; // engine init'd (API key found)
 
 // Per-frame tile state shared between the update and render sections of the
@@ -576,6 +579,14 @@ static NSView   *g_animButtonBackdrop = nil;
 static NSView   *g_reticleView = nil;
 static NSVisualEffectView *g_attributionBar = nil;  // ALWAYS visible (policy)
 static NSTextField *g_attributionText = nil;
+static NSImageView *g_attributionLogo = nil;  // Google logo — hidden on the sample
+static CGFloat g_attributionTextX = 8.0;      // text x with the logo shown
+
+// Keyless sample chrome: a persistent chip ("Sample: Paris…" + Add key) under
+// the top bar, and the gentle edge hint above the attribution strip. Neither
+// is modal; the hint auto-hides (SampleGuard owns its timing).
+static NSView *g_sampleChip = nil;
+static NSView *g_edgeHint = nil;
 
 // First-run API-key entry card (shown when keyless; see docs/api-key.md).
 static NSView      *g_keyCard = nil;
@@ -943,6 +954,7 @@ static bool CreateMacOSWindow(uint32_t width, uint32_t height) {
         [logoView setImage:logo];
         [logoView setImageScaling:NSImageScaleProportionallyUpOrDown];
         [attrBd addSubview:logoView];
+        g_attributionLogo = logoView;
         textX = 8.0 + logoW + 10.0;
     }
     NSTextField *attrText = [[NSTextField alloc]
@@ -958,6 +970,7 @@ static bool CreateMacOSWindow(uint32_t width, uint32_t height) {
     [attrText setFrame:NSMakeRect(textX, (attrH - 14.0) * 0.5, width - textX - 8.0, 14.0)];
     [attrText setStringValue:logo ? @"" : @"Google"];
     g_attributionText = attrText;
+    g_attributionTextX = textX;
     [attrBd addSubview:attrText];
     [g_metalView addSubview:attrBd];
 
@@ -967,6 +980,50 @@ static bool CreateMacOSWindow(uint32_t width, uint32_t height) {
     g_reticleView = [[ReticleView alloc] initWithFrame:retFrame];
     [g_reticleView setAutoresizingMask:NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin];
     [g_metalView addSubview:g_reticleView];
+
+    // --- Keyless sample chip (top right, under nothing else) + edge hint ---
+    // Glassy pill with a short line and an "Add key" button that opens the
+    // key card (same as ⌘K). Hidden unless the bundled sample is on screen.
+    NSView * (^makeNotice)(NSRect, NSString *, NSUInteger) =
+        ^NSView *(NSRect frame, NSString *text, NSUInteger mask) {
+        NSVisualEffectView *bd = [[NSVisualEffectView alloc] initWithFrame:frame];
+        [bd setMaterial:NSVisualEffectMaterialHUDWindow];
+        [bd setBlendingMode:NSVisualEffectBlendingModeWithinWindow];
+        [bd setState:NSVisualEffectStateActive];
+        [bd setWantsLayer:YES];
+        bd.layer.cornerRadius = 8.0;
+        bd.layer.masksToBounds = YES;
+        [bd setAutoresizingMask:mask];
+        const CGFloat bw = 78.0;
+        NSTextField *label = [NSTextField wrappingLabelWithString:text];
+        [label setFont:[NSFont systemFontOfSize:11]];
+        [label setTextColor:[NSColor labelColor]];
+        [label setSelectable:NO];
+        [label setFrame:NSMakeRect(10, 4, frame.size.width - bw - 24, frame.size.height - 8)];
+        [label setAutoresizingMask:NSViewWidthSizable];
+        [bd addSubview:label];
+        NSButton *add = [NSButton buttonWithTitle:@"Add key"
+            target:nil action:@selector(sampleAddKeyClicked:)];
+        [add setFrame:NSMakeRect(frame.size.width - bw - 8, (frame.size.height - 26) * 0.5, bw, 26)];
+        [add setAutoresizingMask:NSViewMinXMargin];
+        [bd addSubview:add];
+        [bd setHidden:YES];
+        return bd;
+    };
+    {
+        const CGFloat cw = 440.0, chh = 40.0;
+        g_sampleChip = makeNotice(
+            NSMakeRect(width - cw - 12, height - barH - chh - 4, cw, chh),
+            [NSString stringWithUTF8String:earthview::SampleGuard::chipText()],
+            NSViewMinXMargin | NSViewMinYMargin);
+        [g_metalView addSubview:g_sampleChip];
+        const CGFloat hw = 560.0, hh = 40.0;
+        g_edgeHint = makeNotice(
+            NSMakeRect((width - hw) * 0.5, attrH + 12, hw, hh),
+            [NSString stringWithUTF8String:earthview::SampleGuard::hintText()],
+            NSViewMinXMargin | NSViewMaxXMargin | NSViewMaxYMargin);
+        [g_metalView addSubview:g_edgeHint];
+    }
 
     // --- First-run API-key entry card (centered; hidden until keyless) ---
     {
@@ -984,15 +1041,16 @@ static bool CreateMacOSWindow(uint32_t width, uint32_t height) {
         [card setHidden:YES];
         g_keyCard = card;
 
-        NSTextField *title = [NSTextField labelWithString:@"Google Map Tiles API key required"];
+        NSTextField *title = [NSTextField labelWithString:@"Google Map Tiles API key"];
         [title setFont:[NSFont boldSystemFontOfSize:15]];
         [title setFrame:NSMakeRect(20, ch - 44, cw - 40, 22)];
         [card addSubview:title];
 
         NSTextField *body = [NSTextField wrappingLabelWithString:
-            @"EarthView streams Google Photorealistic 3D Tiles, which needs your own "
-             "Map Tiles API key. Paste it below, or get one from the Google Cloud "
-             "Console (enable the “Map Tiles API”, then create an API key)."];
+            @"The whole globe streams Google Photorealistic 3D Tiles, which needs your "
+             "own Map Tiles API key. Get one in the Google Cloud Console: enable the "
+             "“Map Tiles API” and create a key. Google requires a Cloud project with "
+             "billing turned on."];
         [body setFont:[NSFont systemFontOfSize:11]];
         [body setTextColor:[NSColor secondaryLabelColor]];
         [body setSelectable:NO];
@@ -1059,6 +1117,7 @@ static bool CreateMacOSWindow(uint32_t width, uint32_t height) {
 - (void)keyGetClicked:(id)sender;
 - (void)keySkipClicked:(id)sender;
 - (void)keyRemoveClicked:(id)sender;
+- (void)sampleAddKeyClicked:(id)sender;
 @end
 
 @implementation NSApplication (TopBarActions)
@@ -1102,6 +1161,12 @@ static bool CreateMacOSWindow(uint32_t width, uint32_t height) {
 - (void)keySkipClicked:(id)sender {
     (void)sender;
     [g_keyCard setHidden:YES];   // stay on the placeholder / keep streaming
+}
+// Sample chip / edge hint "Add key": the same key card as ⌘K.
+- (void)sampleAddKeyClicked:(id)sender {
+    (void)sender;
+    g_sampleGuard.dismissHint();
+    ShowKeyCard();
 }
 // Remove the saved key so it won't persist to the next launch ("clean box").
 // The current session keeps using whatever key is already live.
@@ -2261,9 +2326,14 @@ int main() {
           LOG_WARN("tile renderer init failed");
       } else {
           g_tilesActive = g_tileEngine.init(&g_tileRenderer);
-          if (!g_tilesActive) {
-              LOG_WARN("No Google Map Tiles API key — showing the in-app entry card "
-                       "(or set GOOGLE_MAPS_API_KEY / earthview.ini)");
+          g_geoNav.sampleMode = g_tileEngine.usingSample();
+          if (g_geoNav.sampleMode) {
+              // Keyless first launch: open on the bundled Paris sample. No
+              // modal — the sample chip offers the key (docs/api-key.md).
+              LOG_INFO("No Google Map Tiles API key — opening the bundled Paris sample");
+          } else if (!g_tilesActive) {
+              LOG_WARN("No Google Map Tiles API key and no bundled sample — showing the "
+                       "in-app entry card (or set GOOGLE_MAPS_API_KEY / earthview.ini)");
               ShowKeyCard();   // first-run key entry (docs/api-key.md)
           }
       }
@@ -2339,7 +2409,10 @@ int main() {
                     LOG_WARN("Could not persist key to %s (using it this session only)",
                              earthviewKeyConfigPath().c_str());
                 setenv("GOOGLE_MAPS_API_KEY", g_pendingKey.c_str(), 1);
+                const bool wasSample = g_geoNav.sampleMode;
                 g_tilesActive = g_tileEngine.init(&g_tileRenderer);
+                g_geoNav.sampleMode = g_tileEngine.usingSample();
+                if (wasSample && !g_geoNav.sampleMode) g_geoNav.frameBookmark(0);
                 if (g_tilesActive) {
                     [g_keyCard setHidden:YES];
                     LOG_INFO("API key validated — streaming started");
@@ -2361,6 +2434,27 @@ int main() {
 
         const bool hadBookmarkCycle = g_input.cycleBookmarkRequested;
         UpdateGeoNav(g_input, deltaTime);
+        // Keyless sample: soft bounds + edge hint, then its chrome.
+        {
+            const bool onSample = g_tilesActive && g_tileEngine.usingSample();
+            g_sampleGuard.update(g_geoNav, deltaTime, onSample);
+            const bool chip = onSample;
+            const bool hint = onSample && g_sampleGuard.hintVisible();
+            if (g_sampleChip && [g_sampleChip isHidden] == chip) [g_sampleChip setHidden:!chip];
+            if (g_edgeHint && [g_edgeHint isHidden] == hint) {
+                [g_edgeHint setHidden:!hint];
+                LOG_INFO("Sample edge hint %s", hint ? "shown" : "hidden");
+            }
+            if (g_attributionLogo && [g_attributionLogo isHidden] != onSample) {
+                // The Google logo belongs to Google data only.
+                [g_attributionLogo setHidden:onSample];
+                NSRect f = [g_attributionText frame];
+                const CGFloat x = onSample ? 8.0 : g_attributionTextX;
+                f.size.width += f.origin.x - x;
+                f.origin.x = x;
+                [g_attributionText setFrame:f];
+            }
+        }
         if (hadBookmarkCycle) UpdateBookmarkButton();
 
         // Handle rendering mode change (V=cycle, 0-3=direct, Mode button, or the
@@ -3111,6 +3205,7 @@ int main() {
                             line += c;
                         }
                         if (line.empty()) line = "Google";
+                        if (g_tileEngine.usingSample()) line = "Paris sample  ·  " + line;
                         char tail[96];
                         snprintf(tail, sizeof(tail), "   —  %d tiles in flight / %.0f MB",
                                  attr.tilesInFlight, g_tileRenderer.gpuResidentMB());

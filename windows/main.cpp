@@ -45,6 +45,7 @@
 #include "tile_renderer.h"
 #include "earthview_cursor_depth.h" // depth-aware cursor (XR_DXR_cursor_depth): runtime-drawn, tile ray cast
 #include "geo_math.h"
+#include "sample_guard.h"
 #include "dxr_view_math.h"  // rig converters (cam<->display) for focus mode
 #include "display3d_view.h"
 #include "projection_depth.h"
@@ -108,6 +109,15 @@ static const float ANIM_BTN_WIDTH_FRACTION  = 0.140f;
 static const float ANIM_BTN_MARGIN_FRACTION = 0.010f;
 static inline float AnimBtnXFraction() {
     return 1.0f - ANIM_BTN_WIDTH_FRACTION - ANIM_BTN_MARGIN_FRACTION;
+}
+
+// Keyless-sample chip — the wide centre pill between Mode and City, shown only
+// while the bundled Paris sample is on screen. It carries the sample line (or,
+// for a few seconds, the edge hint) plus the data attribution, and a click
+// opens the key dialog (as Ctrl+K).
+static const float SAMPLE_CHIP_X_FRACTION = 0.225f;
+static inline float SampleChipWidthFraction() {
+    return AnimBtnXFraction() - 0.010f - SAMPLE_CHIP_X_FRACTION;
 }
 
 // Bar swapchain texture (wide + thin) and its window-space layer geometry. The
@@ -251,6 +261,12 @@ static TileRenderer g_tileRenderer;
 static TileEngine g_tileEngine;
 static geo::GeoNav g_geoNav;
 static std::atomic<bool> g_tilesActive{false}; // engine init'd (API key found)
+// Keyless Paris sample: soft bounds + the once-per-episode edge hint
+// (render thread), and whether the sample chip is up (read by the UI thread
+// for hit-testing).
+static earthview::SampleGuard g_sampleGuard;
+static std::atomic<bool> g_sampleOnScreen{false};
+static std::atomic<bool> g_dismissHintRequested{false};
 
 // Per-frame tile state, render-thread only. xrFromEcef is the double world
 // mapping (camera-centric or diorama); the draw list carries per-tile float
@@ -382,7 +398,8 @@ static std::wstring CurrentBookmarkLabel() {
     size_t n = 0;
     const geo::Bookmark* bm = geo::bookmarks(&n);
     const char* name = (n > 0) ? bm[g_geoNav.bookmarkIndex].name : "—";
-    return L"City: " + std::wstring(name, name + strlen(name));
+    return L"City: " + std::wstring(name, name + strlen(name)) +
+           (g_sampleOnScreen.load() ? L" (sample)" : L"");
 }
 
 // Geo navigation (PRD §7.1) — consumes the per-frame input deltas and drives
@@ -622,6 +639,13 @@ static bool IsClickOnCityButton(int mouseX, int mouseY, int windowW, int windowH
         ANIM_BTN_WIDTH_FRACTION, BtnBarHeightFraction(windowW, windowH));
 }
 
+static bool IsClickOnSampleChip(int mouseX, int mouseY, int windowW, int windowH) {
+    return g_sampleOnScreen.load() &&
+           PointInFractionRect(mouseX, mouseY, windowW, windowH,
+               SAMPLE_CHIP_X_FRACTION, BTN_BAR_Y_FRACTION,
+               SampleChipWidthFraction(), BtnBarHeightFraction(windowW, windowH));
+}
+
 // Atlas capture is runtime-owned via xrCaptureAtlasDXR (XR_DXR_atlas_capture).
 // App-side helpers (filename numbering + flash overlay) live in
 // common/atlas_capture* — see dxr_capture::MakeCaptureAtlasPrefix /
@@ -761,7 +785,7 @@ static bool ShowApiKeyDialog(HWND parent) {
     const UINT dpi = DlgGetDpi(parent);
     auto S = [dpi](int v) { return MulDiv(v, (int)dpi, 96); };
 
-    const int W = S(470), H = S(250);
+    const int W = S(470), H = S(286);
     RECT pr;
     GetWindowRect(parent ? parent : GetDesktopWindow(), &pr);
     int x = pr.left + ((pr.right - pr.left) - W) / 2;
@@ -787,16 +811,19 @@ static bool ShowApiKeyDialog(HWND parent) {
     };
     // Layout coords stay in logical (96-DPI) pixels; mk() scales them via S().
     // Client-relative widths use 470 (the logical W), not the scaled W.
+    // Four lines of body text at 9 pt (the billing sentence made two lines
+    // too few); everything below moves down with it.
     mk(L"STATIC",
-       L"EarthView needs your own Google Map Tiles API key. Paste it below, or get "
-       L"one from the Google Cloud Console (enable the “Map Tiles API”).",
-       0, 16, 12, 470 - 40, 52, 0);
-    g_dlgEdit = mk(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 16, 72, 470 - 40, 24, 100);
-    g_dlgStatus = mk(L"STATIC", L"", 0, 16, 104, 470 - 40, 18, 0);
-    mk(L"BUTTON", L"Get a Key…", BS_PUSHBUTTON, 16, 160, 96, 30, 2);
-    mk(L"BUTTON", L"Remove key", BS_PUSHBUTTON, 118, 160, 96, 30, 3);
-    mk(L"BUTTON", L"Close", BS_PUSHBUTTON, 220, 160, 64, 30, 4);
-    mk(L"BUTTON", L"Save && Start", BS_DEFPUSHBUTTON, 470 - 134, 160, 114, 30, 1);
+       L"Your own Google Map Tiles API key unlocks the whole globe. Paste it below, "
+       L"or get one in the Google Cloud Console: enable the “Map Tiles API”, then "
+       L"create a key. Google requires a Cloud project with billing turned on.",
+       0, 16, 12, 470 - 40, 84, 0);
+    g_dlgEdit = mk(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 16, 104, 470 - 40, 24, 100);
+    g_dlgStatus = mk(L"STATIC", L"", 0, 16, 136, 470 - 40, 18, 0);
+    mk(L"BUTTON", L"Get a Key…", BS_PUSHBUTTON, 16, 196, 96, 30, 2);
+    mk(L"BUTTON", L"Remove key", BS_PUSHBUTTON, 118, 196, 96, 30, 3);
+    mk(L"BUTTON", L"Close", BS_PUSHBUTTON, 220, 196, 64, 30, 4);
+    mk(L"BUTTON", L"Save && Start", BS_DEFPUSHBUTTON, 470 - 134, 196, 114, 30, 1);
     SetFocus(g_dlgEdit);
 
     if (parent) EnableWindow(parent, FALSE);
@@ -837,6 +864,16 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             // Mode button = cycle request (V-key equivalent). Main loop
             // reads runtime's current mode and computes the target.
             g_inputState.cycleRenderingModeRequested = true;
+            return 0;
+        }
+        if (IsClickOnSampleChip(mx, my, g_windowWidth, g_windowHeight)) {
+            {
+                std::lock_guard<std::mutex> lock(g_inputMutex);
+                g_inputState.leftButton = false;
+                g_inputState.dragging = false;
+            }
+            g_dismissHintRequested.store(true);
+            PostMessage(hwnd, WM_APP_SHOWKEY, 0, 0);   // same dialog as Ctrl+K
             return 0;
         }
         if (IsClickOnCityButton(mx, my, g_windowWidth, g_windowHeight)) {
@@ -1357,7 +1394,10 @@ static void RenderThreadFunc(
         // _putenv_s'd it): late-init the engine HERE on the render thread so
         // cesium's prepareInMainThread/free stay on the updateView thread.
         if (g_keySubmitRequested.exchange(false)) {
+            const bool wasSample = g_geoNav.sampleMode;
             g_tilesActive.store(g_tileEngine.init(&g_tileRenderer));
+            g_geoNav.sampleMode = g_tileEngine.usingSample();
+            if (wasSample && !g_geoNav.sampleMode) g_geoNav.frameBookmark(0);
             LOG_INFO("API key entered — engine %s",
                      g_tilesActive.load() ? "started" : "init failed");
         }
@@ -1378,6 +1418,16 @@ static void RenderThreadFunc(
         UpdateGeoNav(inputSnapshot, perfStats.deltaTime,
                      gLookDX, gLookDY, gDolly,
                      gReleaseToFly, gReleaseOrbit, gCycleBookmark);
+        // Keyless sample: ease back toward its bounds + time the edge hint.
+        {
+            const bool onSample = g_tilesActive.load() && g_tileEngine.usingSample();
+            if (g_dismissHintRequested.exchange(false)) g_sampleGuard.dismissHint();
+            const bool hintWas = g_sampleGuard.hintVisible();
+            g_sampleGuard.update(g_geoNav, perfStats.deltaTime, onSample);
+            if (g_sampleGuard.hintVisible() != hintWas)
+                LOG_INFO("Sample edge hint %s", hintWas ? "hidden" : "shown");
+            g_sampleOnScreen.store(onSample);
+        }
 
         // Persist the idle-timer state back so the next frame's snapshot sees it
         // (UpdateGeoNav mutates lastInputTimeSec / animationActive). The rig pose
@@ -2244,7 +2294,10 @@ static void RenderThreadFunc(
                                     }
                                     if (credits.empty()) credits = "Google";
                                     std::wstring wcred(credits.begin(), credits.end());
-                                    sceneText += L"\nGoogle  " + wcred;
+                                    sceneText += g_tileEngine.usingSample()
+                                        ? L"\nParis sample  " + wcred +
+                                              L"\nCtrl+K: add a Google key for the whole globe"
+                                        : L"\nGoogle  " + wcred;
                                 } else {
                                     sceneText += L"\nNo Google Map Tiles API key.\n"
                                                  L"Enter it in the dialog, or press Ctrl+K.";
@@ -2443,6 +2496,23 @@ static void RenderThreadFunc(
                     // City/bookmark pill — always shown (cycles the city table).
                     barButtons.push_back(makeBtn(AnimBtnXFraction(), ANIM_BTN_WIDTH_FRACTION,
                                                  CurrentBookmarkLabel()));
+                    // Keyless sample chip (centre): the sample line, or the edge
+                    // hint while it is up, always with the data attribution
+                    // (Licence Ouverte 2.0 needs it on screen with the sample).
+                    if (g_sampleOnScreen.load()) {
+                        // One-line pill: the short hint form keeps the
+                        // attribution on screen alongside it.
+                        const char* line = g_sampleGuard.hintVisible()
+                            ? earthview::SampleGuard::hintTextShort()
+                            : earthview::SampleGuard::chipText();
+                        std::string s = std::string(line) + "  \xc2\xb7  Add key  \xc2\xb7  " +
+                                        earthview::SampleGuard::attributionShort();
+                        int wn = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+                        std::wstring ws(wn > 0 ? (size_t)wn - 1 : 0, L'\0');
+                        if (wn > 0) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, ws.data(), wn);
+                        barButtons.push_back(makeBtn(SAMPLE_CHIP_X_FRACTION,
+                                                     SampleChipWidthFraction(), ws));
+                    }
 
                     uint32_t pitch = 0;
                     const void* px = RenderHudAndMap(g_animBtnHud, &pitch,
@@ -2773,16 +2843,24 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             LOG_WARN("tile renderer init failed - scene rendering will not be available");
         } else {
             g_tilesActive.store(g_tileEngine.init(&g_tileRenderer));
-            if (!g_tilesActive.load()) {
-                LOG_WARN("No Google Map Tiles API key — opening the in-app entry dialog "
-                         "(or set GOOGLE_MAPS_API_KEY / earthview.ini, or press Ctrl+K)");
+            g_geoNav.sampleMode = g_tileEngine.usingSample();
+            g_sampleOnScreen.store(g_tilesActive.load() && g_geoNav.sampleMode);
+            if (g_geoNav.sampleMode) {
+                // Keyless first launch: open on the bundled Paris sample. No
+                // modal — the sample chip (and Ctrl+K) offers the key dialog.
+                LOG_INFO("No Google Map Tiles API key — opening the bundled Paris sample");
+            } else if (!g_tilesActive.load()) {
+                LOG_WARN("No Google Map Tiles API key and no bundled sample — opening the "
+                         "in-app entry dialog (or set GOOGLE_MAPS_API_KEY / earthview.ini, "
+                         "or press Ctrl+K)");
                 // Queue the first-run key dialog; the main message loop (started
                 // below) shows it. Ctrl+K reopens it any time.
                 PostMessage(hwnd, WM_APP_SHOWKEY, 0, 0);
             }
         }
     }
-    // Frame the default bookmark (Paris / Eiffel Tower).
+    // Frame the default bookmark (Paris / Eiffel Tower; the sample framing
+    // when keyless).
     g_geoNav.frameBookmark(0);
 
     // Initialize HUD renderer

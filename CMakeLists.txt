@@ -33,6 +33,10 @@ add_subdirectory(
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cesium-native
     cesium-native EXCLUDE_FROM_ALL)
 
+# The keyless Paris sample (fetched + checked here, copied next to the exe by
+# each platform's CMakeLists via earthview_copy_paris_sample()).
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ParisSample.cmake)
+
 # Shared libraries (built once, linked by the platform executable).
 add_subdirectory(common)
 add_subdirectory(tiles_common)

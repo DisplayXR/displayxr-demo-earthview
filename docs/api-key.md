@@ -35,6 +35,37 @@ never exposed, and the planned in-app key-entry flow.
   (`keydlg` in `linux/main.cpp`). A keyless start opens it and `Ctrl+K` opens
   it any time. Details below.
 
+## Keyless first launch: the Paris sample
+
+Since the keyless-sample change, a launch with **no key opens on a bundled 3D
+sample of Paris** instead of the key dialog
+([paris-sample.md](paris-sample.md)). `TileEngine::init()` falls back to
+`initSample()` when `earthviewGetApiKey()` is empty; nothing pops up on launch.
+Every platform shows a small, persistent chip — *"Sample: Paris. Add a Google
+key to explore the whole globe"* — whose *Add key* opens the same key dialog as
+`Ctrl+K` / `⌘K`:
+
+| platform | chip | edge hint | attribution |
+|---|---|---|---|
+| macOS | glass pill under the top bar, *Add key* button | glass pill above the attribution strip, *Add key* button | attribution strip (Google logo hidden) |
+| Windows | wide centre pill in the top button bar; click it | the same pill switches to the hint for a few seconds | in that pill + the HUD panel |
+| Linux | window title (`Ctrl+K`) | window title | window title |
+| Android | touchable pill at the top, *Add key* button | touchable pill at the bottom | the attribution strip (Google logo hidden) |
+
+`tiles_common/sample_guard.{h,cpp}` is the shared policy: moving the view
+past the sample's edge (or climbing above it) eases the camera back, and the
+hint *"You've reached the edge of the sample. Add a Google Maps key to load the
+rest of the world"* shows once per edge episode (never modal, at most three
+times a session). In sample mode `B` / the City button stays in Paris and shows
+the same hint. A saved key switches to Google tiles at once, as before.
+
+The key dialog's text now says, in plain words, that Google requires a Cloud
+project with billing turned on (the Win32 static control was resized from two
+lines to four for it).
+
+If the sample is missing (a build with `-DEARTHVIEW_BUNDLE_SAMPLE=OFF`), the
+old first-run behaviour applies: the key dialog opens on launch.
+
 ## Linux
 
 The Linux app has no toolkit of its own, so the dialog is a **child process**
