@@ -813,7 +813,7 @@ static bool CreateMacOSWindow(uint32_t width, uint32_t height) {
         NSMenuItem *appItem = [[NSMenuItem alloc] init];
         [mainMenu addItem:appItem];
         NSMenu *appMenu = [[NSMenu alloc] init];
-        [appMenu addItemWithTitle:@"Quit EarthView" action:@selector(terminate:)
+        [appMenu addItemWithTitle:@"Quit DXR EarthView" action:@selector(terminate:)
                     keyEquivalent:@"q"];
         [appItem setSubmenu:appMenu];
 
@@ -837,7 +837,7 @@ static bool CreateMacOSWindow(uint32_t width, uint32_t height) {
                        NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable;
     g_window = [[NSWindow alloc] initWithContentRect:frame
         styleMask:style backing:NSBackingStoreBuffered defer:NO];
-    [g_window setTitle:@"DisplayXR EarthView"];
+    [g_window setTitle:@"DXR EarthView"];
     [g_window setDelegate:delegate];
     [g_window center];
 
@@ -1325,7 +1325,7 @@ static bool InitializeOpenXR(AppXrSession& xr) {
              xr.cursorDepthSpecVersion);
 
     XrInstanceCreateInfo ci = {XR_TYPE_INSTANCE_CREATE_INFO};
-    strncpy(ci.applicationInfo.applicationName, "DisplayXR EarthView", sizeof(ci.applicationInfo.applicationName));
+    strncpy(ci.applicationInfo.applicationName, "DXR EarthView", sizeof(ci.applicationInfo.applicationName));
     ci.applicationInfo.applicationVersion = 1;
     strncpy(ci.applicationInfo.engineName, "None", sizeof(ci.applicationInfo.engineName));
     ci.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
@@ -1442,7 +1442,7 @@ static bool CreateVulkanInstance(AppXrSession& xr, VkInstance& vkInstance) {
 
     VkApplicationInfo ai = {};
     ai.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-    ai.pApplicationName = "DisplayXR EarthView";
+    ai.pApplicationName = "DXR EarthView";
     ai.apiVersion = VK_API_VERSION_1_2;
     VkInstanceCreateInfo ci = {};
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;

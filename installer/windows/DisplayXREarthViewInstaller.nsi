@@ -1,4 +1,4 @@
-; DisplayXR EarthView Demo — Windows Installer
+; DXR EarthView — Windows Installer
 ; Copyright 2026, DisplayXR
 ; SPDX-License-Identifier: Apache-2.0
 ;
@@ -67,7 +67,7 @@
 ;--------------------------------
 ; General
 
-Name "DisplayXR EarthView Demo ${VERSION}"
+Name "DXR EarthView ${VERSION}"
 !ifdef INNER
     ; Throwaway inner installer: only emits the uninstaller to %TEMP%.
     OutFile "$%TEMP%\DisplayXREarthViewSetup_inner.exe"
@@ -130,8 +130,8 @@ ShowUninstDetails show
 !define MUI_HEADERIMAGE_BITMAP "${SOURCE_DIR}\installer\assets\nsis_header.bmp"
 !define MUI_WELCOMEFINISHPAGE_BITMAP   "${SOURCE_DIR}\installer\assets\nsis_welcome.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${SOURCE_DIR}\installer\assets\nsis_welcome.bmp"
-!define MUI_WELCOMEPAGE_TITLE "DisplayXR EarthView Demo Setup"
-!define MUI_WELCOMEPAGE_TEXT "This will install the EarthView reference demo for the DisplayXR runtime.$\r$\n$\r$\nEarthView streams Google Photorealistic 3D Tiles and needs your own Google Map Tiles API key at runtime.$\r$\n$\r$\nThe DisplayXR runtime must be installed first."
+!define MUI_WELCOMEPAGE_TITLE "DXR EarthView Setup"
+!define MUI_WELCOMEPAGE_TEXT "This will install DXR EarthView for the DisplayXR runtime.$\r$\n$\r$\nEarthView streams Google Photorealistic 3D Tiles and needs your own Google Map Tiles API key at runtime.$\r$\n$\r$\nThe DisplayXR runtime must be installed first."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -184,7 +184,7 @@ FunctionEnd
 ;--------------------------------
 ; Install
 
-Section "EarthView Demo" SecDemo
+Section "DXR EarthView" SecDemo
     SectionIn RO
 
     ; Match the runtime installer's 64-bit registry view so HKLM keys land
@@ -265,7 +265,7 @@ Section "EarthView Demo" SecDemo
     WriteUninstaller "$INSTDIR\Uninstall.exe"
 !endif
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DisplayXREarthView" \
-        "DisplayName" "DisplayXR EarthView Demo"
+        "DisplayName" "DXR EarthView"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DisplayXREarthView" \
         "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\DisplayXREarthView" \
@@ -294,8 +294,14 @@ SectionEnd
 
 Section "Start Menu Shortcut" SecShortcut
     SetShellVarContext all
+    ; Shortcut working dir = $OUTPATH at CreateShortCut time; pin it to the
+    ; install dir.
+    SetOutPath "$INSTDIR"
+    ; Pre-rename name (before "DXR EarthView"): an upgrade would otherwise leave
+    ; the old .lnk behind next to the new one.
+    Delete "$SMPROGRAMS\DisplayXR\EarthView.lnk"
     CreateDirectory "$SMPROGRAMS\DisplayXR"
-    CreateShortCut "$SMPROGRAMS\DisplayXR\EarthView.lnk" \
+    CreateShortCut "$SMPROGRAMS\DisplayXR\DXR EarthView.lnk" \
         "$INSTDIR\earthview_handle_vk_win.exe" "" \
         "$INSTDIR\earthview_handle_vk_win.exe" 0
 SectionEnd
@@ -333,7 +339,8 @@ Section "Uninstall"
     RMDir "$INSTDIR"
     RMDir "$PROGRAMFILES64\DisplayXR\Demos"
 
-    ; Start menu shortcut.
+    ; Start-menu shortcut (current name and the pre-rename name).
+    Delete "$SMPROGRAMS\DisplayXR\DXR EarthView.lnk"
     Delete "$SMPROGRAMS\DisplayXR\EarthView.lnk"
     ; Don't RMDir $SMPROGRAMS\DisplayXR — the runtime's own shortcuts may
     ; still live there.
@@ -347,9 +354,9 @@ SectionEnd
 ; Version metadata
 
 VIProductVersion "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}.0"
-VIAddVersionKey "ProductName" "DisplayXR EarthView Demo"
+VIAddVersionKey "ProductName" "DXR EarthView"
 VIAddVersionKey "CompanyName" "DisplayXR"
 VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 DisplayXR"
-VIAddVersionKey "FileDescription" "DisplayXR EarthView Demo Installer"
+VIAddVersionKey "FileDescription" "DXR EarthView Installer"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"

@@ -1,4 +1,4 @@
-# DisplayXR EarthView
+# DXR EarthView
 
 A streaming **3D city viewer** for the
 [DisplayXR runtime](https://github.com/DisplayXR/displayxr-runtime), built on

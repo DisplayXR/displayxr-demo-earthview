@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-    <title>EarthView</title>
+    <title>DXR EarthView</title>
     <organization>com.displayxr</organization>
     <os-version min="13.0" />
     <license file="LICENSE" />
@@ -11,7 +11,7 @@
         <line choice="demo" />
     </choices-outline>
     <choice id="demo" visible="true" start_selected="true" enabled="false"
-        title="EarthView"
+        title="DXR EarthView"
         description="DisplayXR demo: a streaming 3D city viewer on Google Photorealistic 3D Tiles for glasses-free 3D displays. Fly the full-scale world or frame a neighborhood as a tabletop diorama, rendered with asymmetric per-eye Kooima projection. Requires the DisplayXR runtime to be installed and a Google Map Tiles API key.">
         <pkg-ref id="com.displayxr.earthview" />
     </choice>

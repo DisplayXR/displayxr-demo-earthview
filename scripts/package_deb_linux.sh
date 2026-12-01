@@ -35,7 +35,9 @@
 # --- Per-demo config (the ONLY part that differs between demos) -------------
 APP="earthview"                                     # short id (dir + component)
 PKG="displayxr-earthview"                           # .deb package + wrapper name
-DISPLAY_NAME="DisplayXR EarthView"
+DISPLAY_NAME="DXR EarthView"
+GENERIC_NAME="3D City Viewer"                      # .desktop GenericName= (plain description)
+KEYWORDS="DisplayXR;DXR;3D;Earth;map;city;globe;tiles;"
 DESCRIPTION="Google Photorealistic 3D Tiles globe viewer for glasses-free 3D displays. Needs your own Google Map Tiles API key (asked for on first launch, or set GOOGLE_MAPS_API_KEY)."
 # The in-app API-key dialog runs zenity (kdialog fallback); without either the
 # app still runs and takes the key from GOOGLE_MAPS_API_KEY / earthview.ini.
@@ -132,6 +134,8 @@ cat > "$STAGE/usr/share/applications/$PKG.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=$DISPLAY_NAME
+GenericName=$GENERIC_NAME
+Keywords=$KEYWORDS
 Comment=$DESCRIPTION
 Exec=$PKG
 Terminal=false
