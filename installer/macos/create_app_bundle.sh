@@ -23,11 +23,11 @@
 set -e
 
 ARTIFACT_DIR="${1:?Usage: $0 <artifact-dir> [output.app]}"
-APP_BUNDLE="${2:-EarthView.app}"
+APP_BUNDLE="${2:-DXR EarthView.app}"
 BINARY_NAME="earthview_handle_vk_macos"
 VERSION="${DISPLAYXR_VERSION:-1.0.0}"
 
-BUNDLE_DISPLAY_NAME="EarthView"
+BUNDLE_DISPLAY_NAME="DXR EarthView"
 BUNDLE_ID="com.displayxr.earthview"
 
 if [ ! -f "$ARTIFACT_DIR/bin/$BINARY_NAME" ]; then

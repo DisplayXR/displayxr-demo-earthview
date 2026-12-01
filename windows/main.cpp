@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /*!
  * @file
- * @brief  DisplayXR EarthView — streaming Google Photorealistic 3D Tiles on a
+ * @brief  DXR EarthView — streaming Google Photorealistic 3D Tiles on a
  *         tracked 3D display via OpenXR (Vulkan).
  *
  * Windows shell for the EarthView demo. Cloned from displayxr-demo-modelviewer's
@@ -73,7 +73,7 @@ using namespace DirectX;
 static const char* APP_NAME = "earthview_handle_vk_win";
 
 static const wchar_t* WINDOW_CLASS = L"DisplayXREarthViewClass";
-static const wchar_t* WINDOW_TITLE = L"DisplayXR EarthView";
+static const wchar_t* WINDOW_TITLE = L"DXR EarthView";
 
 // HUD overlay fractions. Layer spans full window height so chrome buttons
 // can sit at the window top while the info panel anchors to the bottom-left
@@ -2605,7 +2605,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         MessageBox(nullptr, L"Failed to initialize logging", L"Warning", MB_OK | MB_ICONWARNING);
     }
 
-    LOG_INFO("=== DisplayXR EarthView (Vulkan) ===");
+    LOG_INFO("=== DXR EarthView (Vulkan) ===");
 
     HWND hwnd = CreateAppWindow(hInstance, g_windowWidth, g_windowHeight);
     if (!hwnd) {

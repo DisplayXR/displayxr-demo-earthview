@@ -353,7 +353,7 @@ InitializeOpenXR(AppXrSession &xr, DxrWindowBackend requestedBackend)
 	LOG_INFO("XR_DXR_workspace_client_input: %s", hasWorkspaceInput ? "ENABLED" : "NOT FOUND");
 
 	XrInstanceCreateInfo ci = {XR_TYPE_INSTANCE_CREATE_INFO};
-	strncpy(ci.applicationInfo.applicationName, "DisplayXR EarthView",
+	strncpy(ci.applicationInfo.applicationName, "DXR EarthView",
 	        sizeof(ci.applicationInfo.applicationName) - 1);
 	ci.applicationInfo.applicationVersion = 1;
 	strncpy(ci.applicationInfo.engineName, "None",
@@ -459,7 +459,7 @@ CreateVulkanInstance(AppXrSession &xr, VkInstance &vkInstance)
 
 	VkApplicationInfo ai = {};
 	ai.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-	ai.pApplicationName = "DisplayXR EarthView";
+	ai.pApplicationName = "DXR EarthView";
 	ai.apiVersion = VK_API_VERSION_1_2;
 	VkInstanceCreateInfo ci = {};
 	ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -903,7 +903,7 @@ CreateAppWindow(AppXrSession &xr)
 	desc.panel_top = pry;
 	desc.panel_width = (uint32_t)prw;
 	desc.panel_height = (uint32_t)prh;
-	desc.title = "DisplayXR EarthView";
+	desc.title = "DXR EarthView";
 	desc.app_id = "com.displayxr.earthview";
 	desc.x11_header_bar = true;  // the title bar the WM used to draw, now phase-snapped
 	desc.x11_drag_button = 0;    // no mouse input in this app; the bar is the drag handle
@@ -1186,7 +1186,7 @@ constexpr const char *kBody =
 constexpr const char *kConsoleUrl = "https://console.cloud.google.com/google/maps-apis/api-list";
 constexpr const char *kGetKeyLabel = "Get a Key…";
 constexpr const char *kRemoveLabel = "Remove key";
-constexpr const char *kWindowTitle = "DisplayXR EarthView";
+constexpr const char *kWindowTitle = "DXR EarthView";
 
 enum class Tool
 {
@@ -1724,7 +1724,7 @@ main(int argc, char **argv)
 	signal(SIGINT, SignalHandler);
 	signal(SIGTERM, SignalHandler);
 
-	LOG_INFO("=== DisplayXR EarthView (Vulkan, Linux hosted-NULL) ===");
+	LOG_INFO("=== DXR EarthView (Vulkan, Linux hosted-NULL) ===");
 
 	// Rendering mode explicitly pinned by the environment. -1 = not pinned,
 	// which is the normal case: the mode then comes from the runtime's ACTIVE

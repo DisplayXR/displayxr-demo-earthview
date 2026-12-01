@@ -21,12 +21,12 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName",      "The DisplayXR Project"
-            VALUE "FileDescription",  "DisplayXR EarthView"
+            VALUE "FileDescription",  "DXR EarthView"
             VALUE "FileVersion",      "1.0.0.0"
             VALUE "InternalName",     "earthview_handle_vk_win"
             VALUE "LegalCopyright",   "Copyright 2026 The DisplayXR Project and its contributors"
             VALUE "OriginalFilename", "earthview_handle_vk_win.exe"
-            VALUE "ProductName",      "DisplayXR EarthView"
+            VALUE "ProductName",      "DXR EarthView"
             VALUE "ProductVersion",   "1.0.0.0"
         END
     END

@@ -6,7 +6,7 @@
     name="DisplayXR.EarthViewOpenXRExtVK"
     type="win32"
   />
-  <description>DisplayXR EarthView OpenXR Vulkan Application</description>
+  <description>DXR EarthView OpenXR Vulkan Application</description>
 
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
