@@ -20,20 +20,25 @@ milestones: [PRD.md](PRD.md). Rendering/coordinate internals:
 
 ## Google Map Tiles API key (required)
 
-EarthView streams tiles from Google and needs a key with the **Map Tiles API**
-enabled (Cloud Console → APIs & Services → enable “Map Tiles API” →
-Credentials → API key). Supply it via either:
+EarthView streams tiles from Google with the user's own key, which needs the
+**Map Tiles API** enabled on a Google Cloud project with billing set up (Cloud
+Console → APIs & Services → enable “Map Tiles API” → Credentials → API key).
+
+**End users** never set anything up front: installers ship no key and ask for
+none. On first launch the app opens a key-entry dialog (macOS card, Win32
+dialog, Android dialog, Linux zenity/kdialog prompt) with a *Get a Key…*
+button. The key is validated with Google before it is saved per-user, and
+`Ctrl+K` / `⌘K` reopens the dialog to change or remove it. Without a key the
+app stays up and does not crash. Details: [docs/api-key.md](docs/api-key.md).
+
+**Developers** can override the saved key:
 
 - env var: `export GOOGLE_MAPS_API_KEY=...`
-- or `earthview.ini` next to the app / at the repo root (gitignored): `key=...`
+- or `earthview.ini` in the working directory / at the repo root (gitignored): `key=...`
 
-Without a key the app opens a key-entry dialog (macOS card, Win32 dialog,
-Android dialog, Linux zenity/kdialog prompt; `Ctrl+K` / `⌘K` reopens it) that
-validates the key with Google and saves it per-user — see
-[docs/api-key.md](docs/api-key.md) — and does not crash. The key is
-never committed and never bundled into installers. Usage stays inside the free
-tier: one root-tileset request per launch (1,000 free/month); no per-tile
-billing. Data © Google and partners — attribution is rendered on-screen per the
+The key is never committed and never bundled into installers. Usage stays inside
+the free tier: one root-tileset request per launch (1,000 free/month); no
+per-tile billing. Data © Google and partners — attribution is rendered on-screen per the
 [Map Tiles API policies](https://developers.google.com/maps/documentation/tile/policies).
 
 ## Build & run (macOS)

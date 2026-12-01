@@ -28,12 +28,14 @@ Tokyo, Sydney); double-click to acquire an orbit center, <strong>C</strong>
 to fly again.
 </p>
 <div class="note">
-<strong>Google Map Tiles API key required.</strong> EarthView needs a key to
-stream tiles: set <code>GOOGLE_MAPS_API_KEY</code> or put
-<code>key=&hellip;</code> in <code>earthview.ini</code> next to the app.
-Enable the <em>Map Tiles API</em> in the Google Cloud Console and create a
-key. Without one, the app opens to a how-to card and does not crash. The key
-is never bundled.
+<strong>Google Map Tiles API key.</strong> EarthView streams Google
+Photorealistic 3D Tiles with your own Map Tiles API key. You do not need it to
+install: on first launch the app asks for it. <em>Get a Key&hellip;</em> opens
+the Google Cloud Console, where you enable the <em>Map Tiles API</em> on a
+project with billing set up and create an API key. The app checks the key with
+Google before saving it for your user account only; <strong>&#8984;K</strong>
+changes or removes it later. Without a key the app still opens and does not
+crash, but shows no city until a key is entered. The key is never bundled.
 </div>
 <div class="note">
 <strong>Prerequisite:</strong> the <strong>DisplayXR runtime</strong> must be
