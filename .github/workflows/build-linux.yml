@@ -211,6 +211,30 @@ jobs:
           [ -x "$BIN" ] || { echo "::error::$BIN not produced"; exit 1; }
           echo "PASS: $BIN built."
 
+      # The keyless Paris sample must load with NO network (docs/paris-sample.md
+      # § Offline by construction). Headless: no GPU/window/runtime needed. Run
+      # in a fresh network namespace (loopback only, no route out) where the
+      # runner allows one; the test's own request counter asserts zero network
+      # requests for the sample either way.
+      - name: Offline test (keyless sample, no network)
+        if: needs.DetectChanges.outputs.docs_only != 'true'
+        run: |
+          T="$PWD/build/tests/earthview_sample_offline_test"
+          [ -x "$T" ] || { echo "::error::$T not produced"; exit 1; }
+          SUDO=""; [ "$(id -u)" != "0" ] && SUDO=sudo
+          if $SUDO unshare --net true 2>/dev/null; then
+            echo "Running in a fresh network namespace (loopback only)."
+            $SUDO unshare --net sh -c '
+              ip link set lo up 2>/dev/null || true
+              if curl -sS -m 5 -o /dev/null https://github.com 2>/dev/null; then
+                echo "::error::network still reachable inside the namespace"; exit 1
+              fi
+              exec "$0"' "$T"
+          else
+            echo "::warning::no network namespace on this runner; running with the network present (the request counter still asserts zero for the sample)."
+            "$T"
+          fi
+
   # Build the ONE demo .deb — the asset the Linux meta-bundle fetches (runtime
   # #781 Phase 3). Runs on every PR too so a broken package_deb_linux.sh is
   # caught before release; DebRelease below attaches it to a v* release once

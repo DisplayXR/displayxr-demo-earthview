@@ -193,6 +193,27 @@ jobs:
             -DOpenXR_ROOT="${{ github.workspace }}/openxr_sdk"
           cmake --build build
 
+      # The keyless Paris sample must load with NO network (docs/paris-sample.md
+      # § Offline by construction). Headless: no GPU/window/runtime needed.
+      # Same setup as the field report it guards: an outbound Windows Firewall
+      # block on the exe. The test's own request counter asserts zero network
+      # requests for the sample whether or not the firewall is enforcing.
+      - name: Offline test (keyless sample, outbound firewall block)
+        if: needs.DetectChanges.outputs.docs_only != 'true'
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path build\tests\earthview_sample_offline_test.exe).Path
+          Get-NetFirewallProfile | Format-Table Name, Enabled
+          New-NetFirewallRule -DisplayName "earthview-offline-test" -Direction Outbound `
+            -Program $exe -Action Block | Out-Null
+          try {
+            & $exe
+            $code = $LASTEXITCODE
+          } finally {
+            Remove-NetFirewallRule -DisplayName "earthview-offline-test"
+          }
+          if ($code -ne 0) { Write-Host "::error::offline test failed ($code)"; exit 1 }
+
       - name: Stage OpenXR loader next to demo binary
         if: needs.DetectChanges.outputs.docs_only != 'true'
         shell: pwsh

@@ -204,6 +204,22 @@ jobs:
           CMAKE_CXX_COMPILER_LAUNCHER: ""
         run: env -u DXR_MACOS_INSTALLER_IDENTITY ./scripts/build_macos.sh --installer
 
+      # The keyless Paris sample must load with NO network (docs/paris-sample.md
+      # § Offline by construction). Headless: no GPU/window/runtime needed.
+      # sandbox-exec denies every outbound connection except loopback; the
+      # probe proves the block is real before the test runs under it.
+      - name: Offline test (keyless sample, no network)
+        if: needs.DetectChanges.outputs.docs_only != 'true'
+        run: |
+          set -uo pipefail
+          T=build/tests/earthview_sample_offline_test
+          [ -x "$T" ] || { echo "::error::$T not produced"; exit 1; }
+          P='(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:*"))'
+          if sandbox-exec -p "$P" curl -sS -m 5 -o /dev/null https://github.com 2>/dev/null; then
+            echo "::error::sandbox did not block the network"; exit 1
+          fi
+          sandbox-exec -p "$P" "$T"
+
       - name: Assert .pkg payload (regression guard)
         if: needs.DetectChanges.outputs.docs_only != 'true'
         env:

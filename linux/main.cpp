@@ -1993,6 +1993,18 @@ main(int argc, char **argv)
 		double deltaTime = std::chrono::duration<double>(now - lastTime).count();
 		lastTime = now;
 		UpdateGeoNav(deltaTime);
+		// A keyed launch whose Google root.json failed or timed out (offline,
+		// firewalled, key rejected) is switched to the bundled sample by
+		// TileEngine::update() itself; follow it here.
+		if (g_tilesActive && g_geoNav.sampleMode != g_tileEngine.usingSample()) {
+			g_geoNav.sampleMode = g_tileEngine.usingSample();
+			g_geoNav.frameBookmark(0);
+			LOG_WARN("%s — showing the bundled Paris sample",
+			         g_tileEngine.fallbackReason().c_str());
+			if (!keydlg::Busy()) {
+				keydlg::SetTitle(keydlg::IdleTitle().c_str());
+			}
+		}
 		// Keyless sample: ease back toward its bounds; the edge hint shows in
 		// the title (no modal, once per edge episode).
 		{

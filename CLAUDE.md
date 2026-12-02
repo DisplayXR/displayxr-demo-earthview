@@ -64,6 +64,14 @@ bookmark on the sample. Its tile transforms are in the glTF Y-up frame because
 the renderer composes `yUpToZUp() * getTransform()`. Dev: `EARTHVIEW_SAMPLE=1`
 forces it with a key set; `HOME=<empty dir>` + unset `GOOGLE_MAPS_API_KEY`
 reproduces a keyless first launch on macOS without touching your saved key.
+**The sample is offline by construction** — its tileset gets a file-only
+accessor (no curl), and a keyed launch whose Google `root.json` fails or times
+out falls back to it inside `TileEngine::update()`; the legs re-read
+`usingSample()` each frame. Guarded by `tests/sample_offline_test.cpp`, which
+CI runs with outbound networking removed. A "keyless" report that behaves
+like it needs the network is usually a saved key: check
+`%APPDATA%\DisplayXR\EarthView\earthview.ini` (Windows) /
+`earthviewKeyConfigPath()` first.
 
 ## Build & run (macOS)
 

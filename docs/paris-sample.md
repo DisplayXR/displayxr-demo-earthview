@@ -40,6 +40,29 @@ renderer applies the Y-up→Z-up rotation on the left of the tile transform
 (`yUpToZUp() * Tile::getTransform()`, as the M0 spike does). A generic 3D Tiles
 viewer would misplace these tiles; that is fine, they are only for this app.
 
+## Offline by construction
+
+The sample needs no network at all. Its tileset is opened with a file-only
+accessor: in a sample session no network accessor exists, so a stray non-file
+URL fails at once instead of waiting on a socket, and
+`TileEngine::networkRequestCount()` stays at zero. With no key the first frame
+never waits on Google, DNS or a proxy.
+
+A launch **with** a key (an environment variable, or one saved earlier with
+the in-app dialog) streams Google as before. If Google's `root.json` cannot be
+fetched (no network, a firewall, a key Google rejects) or does not arrive
+within the root timeout, `TileEngine::update()` opens the sample instead of
+leaving an empty sky, and the app follows it (`usingSample()` is re-read every
+frame). The log says why, for example
+`Google root.json could not be fetched (no network?) — showing the bundled Paris sample`.
+
+`tests/sample_offline_test.cpp` (`earthview_sample_offline_test`, also a
+`ctest` test) checks both headlessly, with no GPU, window, runtime or key:
+the keyless sample reaches render content with zero network requests, and a
+keyed launch against a refused or silent `root.json` falls back to it. CI runs
+it with outbound networking removed: a fresh network namespace on Linux,
+`sandbox-exec` on macOS, and a Windows Firewall outbound block on the test exe.
+
 ## How it ships
 
 The data is not in git. The zip is attached to the `sample-data-paris-1`
