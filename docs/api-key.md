@@ -41,8 +41,8 @@ Since the keyless-sample change, a launch with **no key opens on a bundled 3D
 sample of Paris** instead of the key dialog
 ([paris-sample.md](paris-sample.md)). `TileEngine::init()` falls back to
 `initSample()` when `earthviewGetApiKey()` is empty; nothing pops up on launch.
-Every platform shows a small, persistent chip — *"Sample: Paris. Add a Google
-key to explore the whole globe"* — whose *Add key* opens the same key dialog as
+Every platform shows a small, persistent chip — *"Coarse preview of Paris. Add a
+Google key for full detail"* — whose *Add key* opens the same key dialog as
 `Ctrl+K` / `⌘K`:
 
 | platform | chip | edge hint | attribution |

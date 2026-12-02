@@ -131,7 +131,7 @@ ShowUninstDetails show
 !define MUI_WELCOMEFINISHPAGE_BITMAP   "${SOURCE_DIR}\installer\assets\nsis_welcome.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "${SOURCE_DIR}\installer\assets\nsis_welcome.bmp"
 !define MUI_WELCOMEPAGE_TITLE "DXR EarthView Setup"
-!define MUI_WELCOMEPAGE_TEXT "This will install DXR EarthView for the DisplayXR runtime.$\r$\n$\r$\nWithout a key, EarthView opens on a built-in 3D sample of Paris. To explore the whole globe it streams Google Photorealistic 3D Tiles with your own Google Map Tiles API key, which needs a Google Cloud project with billing turned on. You do not need the key now: add it in the app (Add key, or Ctrl+K); it is checked with Google and saved for your Windows account only.$\r$\n$\r$\nThe DisplayXR runtime must be installed first."
+!define MUI_WELCOMEPAGE_TEXT "This will install DXR EarthView for the DisplayXR runtime.$\r$\n$\r$\nWithout a key, EarthView opens on a coarse built-in preview of Paris. For full detail, anywhere on the globe, it streams Google Photorealistic 3D Tiles with your own Google Map Tiles API key, which needs a Google Cloud project with billing turned on. You do not need the key now: add it in the app (Add key, or Ctrl+K); it is checked with Google and saved for your Windows account only.$\r$\n$\r$\nThe DisplayXR runtime must be installed first."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY

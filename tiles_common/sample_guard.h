@@ -69,7 +69,13 @@ public:
 	static const char *
 	chipText()
 	{
-		return "Sample: Paris. Add a Google key to explore the whole globe";
+		return "Coarse preview of Paris. Add a Google key for full detail";
+	}
+	// For one-line chrome that must also fit the attribution (Windows bar).
+	static const char *
+	chipTextShort()
+	{
+		return "Coarse preview. Add a Google key for full detail";
 	}
 	static const char *
 	hintText()

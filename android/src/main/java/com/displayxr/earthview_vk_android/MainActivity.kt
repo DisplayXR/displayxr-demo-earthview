@@ -523,7 +523,7 @@ class MainActivity : NativeActivity() {
     private fun updateSampleChrome(state: Int) {
         if (state > 0 && sampleChip == null) {
             sampleChip = makeNotice(
-                "Sample: Paris. Add a Google key to explore the whole globe",
+                "Coarse preview of Paris. Add a Google key for full detail",
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL, 12) { openKeyFromSample() }
             edgeHint = makeNotice(
                 "You've reached the edge of the sample. Add a Google Maps key to load " +

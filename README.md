@@ -26,9 +26,9 @@ up (Cloud Console → APIs & Services → enable “Map Tiles API” → Credent
 API key).
 
 **End users** never set anything up front: installers ship no key and ask for
-none. Without a key the app opens on a **built-in 3D sample of Paris** around
+none. Without a key the app opens on a **coarse built-in preview of Paris** around
 the Eiffel Tower ([docs/paris-sample.md](docs/paris-sample.md)), with a small
-chip that offers to add a key. Moving past the edge of the sample eases the
+chip that says so and offers to add a key for full detail. Moving past the edge of the sample eases the
 view back and shows a one-time hint, never a modal. *Add key* (or `Ctrl+K` /
 `⌘K`, long-press on Android) opens the key dialog (macOS card, Win32 dialog,
 Android dialog, Linux zenity/kdialog prompt) with a *Get a Key…* button. The

@@ -38,7 +38,7 @@ PKG="displayxr-earthview"                           # .deb package + wrapper nam
 DISPLAY_NAME="DXR EarthView"
 GENERIC_NAME="3D City Viewer"                      # .desktop GenericName= (plain description)
 KEYWORDS="DisplayXR;DXR;3D;Earth;map;city;globe;tiles;"
-DESCRIPTION="Google Photorealistic 3D Tiles globe viewer for glasses-free 3D displays. Opens on a built-in 3D sample of Paris; add your own Google Map Tiles API key (Ctrl+K, or GOOGLE_MAPS_API_KEY) to explore the whole globe."
+DESCRIPTION="Google Photorealistic 3D Tiles globe viewer for glasses-free 3D displays. Opens on a coarse built-in preview of Paris; add your own Google Map Tiles API key (Ctrl+K, or GOOGLE_MAPS_API_KEY) for full detail, anywhere on the globe."
 # The in-app API-key dialog runs zenity (kdialog fallback); without either the
 # app still runs and takes the key from GOOGLE_MAPS_API_KEY / earthview.ini.
 # Must name a real package on 22.04 / 24.04 / 26.04 (DebInstall checks it).

@@ -2304,8 +2304,8 @@ static void RenderThreadFunc(
                                     if (credits.empty()) credits = "Google";
                                     std::wstring wcred(credits.begin(), credits.end());
                                     sceneText += g_tileEngine.usingSample()
-                                        ? L"\nParis sample  " + wcred +
-                                              L"\nCtrl+K: add a Google key for the whole globe"
+                                        ? L"\nParis sample (coarse preview)  " + wcred +
+                                              L"\nCtrl+K: add a Google key for full detail, worldwide"
                                         : L"\nGoogle  " + wcred;
                                 } else {
                                     sceneText += L"\nNo Google Map Tiles API key.\n"
@@ -2513,8 +2513,8 @@ static void RenderThreadFunc(
                         // attribution on screen alongside it.
                         const char* line = g_sampleGuard.hintVisible()
                             ? earthview::SampleGuard::hintTextShort()
-                            : earthview::SampleGuard::chipText();
-                        std::string s = std::string(line) + "  \xc2\xb7  Add key  \xc2\xb7  " +
+                            : earthview::SampleGuard::chipTextShort();
+                        std::string s = std::string(line) + "  \xc2\xb7  " +
                                         earthview::SampleGuard::attributionShort();
                         int wn = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
                         std::wstring ws(wn > 0 ? (size_t)wn - 1 : 0, L'\0');
