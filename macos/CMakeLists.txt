@@ -74,3 +74,6 @@ if(EXISTS "${GOOGLE_LOGO}")
         COMMENT "Copying Google attribution logo next to exe"
     )
 endif()
+
+# The keyless Paris sample next to the exe (cmake/ParisSample.cmake).
+earthview_copy_paris_sample(earthview_handle_vk_macos)

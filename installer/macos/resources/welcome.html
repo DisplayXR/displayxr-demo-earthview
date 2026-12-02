@@ -23,17 +23,20 @@ Kooima projection.
 </p>
 <p>
 Once installed, the app lands at <code>/Applications/DXR EarthView.app</code>.
-Cycle preset cities with <strong>B</strong> (Paris, San Francisco, New York,
-Tokyo, Sydney); double-click to acquire an orbit center, <strong>C</strong>
+With a key, cycle preset cities with <strong>B</strong> (Paris, San Francisco,
+New York, Tokyo, Sydney); double-click to acquire an orbit center, <strong>C</strong>
 to fly again.
 </p>
 <div class="note">
-<strong>Google Map Tiles API key required.</strong> EarthView needs a key to
-stream tiles: set <code>GOOGLE_MAPS_API_KEY</code> or put
-<code>key=&hellip;</code> in <code>earthview.ini</code> next to the app.
-Enable the <em>Map Tiles API</em> in the Google Cloud Console and create a
-key. Without one, the app opens to a how-to card and does not crash. The key
-is never bundled.
+<strong>Google Map Tiles API key.</strong> Without a key, EarthView opens on
+a built-in 3D sample of Paris around the Eiffel Tower (IGN open data). To
+explore the whole globe it streams Google Photorealistic 3D Tiles with your own
+Map Tiles API key. You do not need it to install: click <em>Add key</em> in the
+app (or press <strong>&#8984;K</strong>). <em>Get a Key&hellip;</em> opens the
+Google Cloud Console, where you enable the <em>Map Tiles API</em> on a project
+with billing turned on and create an API key. The app checks the key with
+Google before saving it for your user account only; the same panel changes or
+removes it later. The key is never bundled.
 </div>
 <div class="note">
 <strong>Prerequisite:</strong> the <strong>DisplayXR runtime</strong> must be

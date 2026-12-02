@@ -39,6 +39,14 @@ struct AttributionInfo
 	double residentMB = 0.0; // engine-side estimate (GPU bytes live in TileRenderer)
 };
 
+// Where the streamed world comes from.
+enum class TileSource
+{
+	None,   // nothing streaming (no key and no bundled sample found)
+	Google, // Google Photorealistic 3D Tiles (needs the user's key)
+	Sample, // the bundled keyless Paris sample (local 3D Tiles, IGN open data)
+};
+
 class TileEngine
 {
 public:
@@ -46,11 +54,28 @@ public:
 	~TileEngine();
 
 	// Key lookup (GOOGLE_MAPS_API_KEY env, else earthview.ini next to the
-	// exe / repo root) + tileset creation. Returns false when keyless — the
-	// app stays up and shows the how-to-get-a-key card (PRD §7.4).
+	// exe / repo root) + tileset creation. With a key it streams Google; with
+	// none it opens the bundled Paris sample (earthviewSampleDir()) — and
+	// EARTHVIEW_SAMPLE=1 picks the sample even when a key exists. Returns
+	// false only when neither is available (then the app shows the key card).
 	// `prepare` is non-owning; it must outlive this TileEngine.
 	bool
 	init(Cesium3DTilesSelection::IPrepareRendererResources *prepare);
+
+	// Open the bundled sample regardless of the key. False if it is missing.
+	bool
+	initSample(Cesium3DTilesSelection::IPrepareRendererResources *prepare);
+
+	TileSource
+	source() const
+	{
+		return source_;
+	}
+	bool
+	usingSample() const
+	{
+		return source_ == TileSource::Sample;
+	}
 
 	// Destroy the Tileset (free()s every live tile through the renderer, on
 	// the calling thread). MUST run before TileRenderer::cleanup() and before
@@ -94,7 +119,13 @@ public:
 private:
 	struct Impl;
 	std::unique_ptr<Impl> impl_;
+	bool
+	createTileset(Cesium3DTilesSelection::IPrepareRendererResources *prepare,
+	              const std::string &url,
+	              bool injectKey);
+
 	std::string key_;
+	TileSource source_ = TileSource::None;
 	int lastRenderTiles_ = 0;
 	int frameCounter_ = 0;
 	AttributionInfo attribution_;
@@ -124,6 +155,17 @@ earthviewSaveApiKey(const std::string &key);
 // (env / repo earthview.ini / .env.local) are untouched.
 bool
 earthviewClearApiKey();
+
+// Directory holding the bundled sample's tileset.json, or "" if not found.
+// EARTHVIEW_SAMPLE_DIR overrides; otherwise it looks beside the executable
+// (paris_sample/), in a macOS bundle's Resources/, and in a Linux install's
+// share/displayxr-earthview/.
+std::string
+earthviewSampleDir();
+
+// Attribution for the bundled sample (Licence Ouverte 2.0 requires naming the
+// source); shown on screen whenever the sample is.
+extern const char *const kEarthviewSampleAttribution;
 
 // `text` with any Map Tiles API key in it masked: the value of every `key=`
 // query parameter, and any bare Google API key (`AIza` + 35 chars), become

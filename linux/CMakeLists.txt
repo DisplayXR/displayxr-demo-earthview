@@ -104,3 +104,6 @@ if(EXISTS "${GOOGLE_LOGO}")
             "$<TARGET_FILE_DIR:earthview_handle_vk_linux>/google_logo.png"
         COMMENT "Copying Google attribution logo next to exe")
 endif()
+
+# The keyless Paris sample next to the exe (cmake/ParisSample.cmake).
+earthview_copy_paris_sample(earthview_handle_vk_linux)

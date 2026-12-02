@@ -1,0 +1,6 @@
+# The keyless Paris sample's pinned download (read by cmake/ParisSample.cmake
+# and android/build.gradle). Built by scripts/paris_sample/make_paris_sample.py
+# from IGN open data (Licence Ouverte 2.0); see docs/paris-sample.md.
+# Change both lines together.
+url=https://github.com/DisplayXR/displayxr-demo-earthview/releases/download/sample-data-paris-1/paris_sample-1.zip
+sha256=717c47b1afac55233ad4afd59ff2ded1cb2f8f44953d6d1f9b249c877d5a0d87

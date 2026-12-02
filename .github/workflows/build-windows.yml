@@ -264,6 +264,14 @@ jobs:
           }
           Write-Host "PASS: installer bundles google_logo.png."
 
+          # The keyless Paris sample (and its attribution) must ship, or a
+          # first launch without a key opens on nothing.
+          if ($listing -notmatch 'paris_sample\\tileset\.json' -or $listing -notmatch 'paris_sample\\ATTRIBUTION\.txt') {
+            Write-Host "::error::installer is missing the Paris sample (paris_sample\tileset.json / ATTRIBUTION.txt)."
+            exit 1
+          }
+          Write-Host "PASS: installer bundles the Paris sample."
+
       - name: Upload installer
         if: needs.DetectChanges.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4

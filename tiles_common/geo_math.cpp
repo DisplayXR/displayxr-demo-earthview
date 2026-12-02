@@ -61,6 +61,15 @@ GeoCamera::viewMatrix() const
 	return glm::lookAt(pos, pos + dir, up);
 }
 
+const Bookmark &
+sampleBookmark()
+{
+	// Target ~70 m up the tower (ellipsoid height), seen from the south-east
+	// over the Champ de Mars, looking north-west toward the Trocadero.
+	static const Bookmark b = {"Paris", 2.2945, 48.8584, 150.0, 1500.0, 135.0, 35.0};
+	return b;
+}
+
 const Bookmark *
 bookmarks(size_t *outCount)
 {
@@ -222,8 +231,12 @@ GeoNav::frameBookmark(int index)
 	size_t n = 0;
 	const Bookmark *bm = bookmarks(&n);
 	bookmarkIndex = ((index % (int)n) + (int)n) % (int)n;
-	cam = cameraForBookmark(bm[bookmarkIndex]);
-	targetDist = bm[bookmarkIndex].distM;
+	const Bookmark &b = sampleMode ? sampleBookmark() : bm[bookmarkIndex];
+	if (sampleMode) {
+		bookmarkIndex = 0; // the Paris row: labels keep reading "Paris"
+	}
+	cam = cameraForBookmark(b);
+	targetDist = b.distM;
 	orbitAcquired = false;
 	dioramaYaw = 0.0;
 	dioramaTilt = 0.0;
@@ -232,6 +245,10 @@ GeoNav::frameBookmark(int index)
 void
 GeoNav::cycleBookmark()
 {
+	if (sampleMode) {
+		sampleCityRequested = true; // other cities need a key; stay put
+		return;
+	}
 	frameBookmark(bookmarkIndex + 1);
 }
 

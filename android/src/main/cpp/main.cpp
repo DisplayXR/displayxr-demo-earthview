@@ -30,6 +30,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "geo_math.h"
+#include "sample_guard.h"
 #include "redacting_sink.h"
 #include "tile_engine.h"
 #include "tile_renderer.h"
@@ -168,6 +169,11 @@ TileRenderer g_tile_renderer;
 TileEngine g_tile_engine;
 bool g_tiles_active = false;
 geo::GeoNav g_geoNav;
+// Keyless Paris sample (render thread) + the state the Kotlin chrome polls:
+// 0 = not on the sample, 1 = sample (chip), 2 = sample + edge hint.
+earthview::SampleGuard g_sample_guard;
+std::atomic<int> g_sample_state{0};
+std::atomic<bool> g_sample_dismiss_hint{false};
 glm::dmat4 g_xrFromEcef(1.0);
 float g_convDiopters = 1.0f;
 float g_viewDistXR = 0.0f;  // eye->focus distance = 1/convergence
@@ -537,6 +543,7 @@ tiles_init()
 		return false;
 	}
 	g_tiles_active = g_tile_engine.init(&g_tile_renderer);
+	g_geoNav.sampleMode = g_tile_engine.usingSample();  // keyless → bundled Paris sample
 	g_apply_key.store(false, std::memory_order_relaxed);  // consumed by init
 	// tile_engine mutes spdlog to `critical`; relax to `err` so HTTP/TLS failures
 	// surface in logcat (tag "cesium") without the per-request parse-warning spam.
@@ -557,7 +564,10 @@ apply_pending_key()
 	vkDeviceWaitIdle(g_vk_device);
 	g_tile_engine.shutdown();
 	seed_api_key();
+	const bool wasSample = g_geoNav.sampleMode;
 	g_tiles_active = g_tile_engine.init(&g_tile_renderer);
+	g_geoNav.sampleMode = g_tile_engine.usingSample();
+	if (wasSample && !g_geoNav.sampleMode) g_geoNav.frameBookmark(0);
 	spdlog::set_level(spdlog::level::err);
 	LOGI("API key applied -> tiles %s (key %s)", g_tiles_active ? "ACTIVE" : "inactive",
 	     g_tile_engine.hasKey() ? "present" : "MISSING");
@@ -767,6 +777,14 @@ render_frame()
 	g_last_t = now;
 	if (dt > 0.1f) dt = 0.1f;
 	apply_nav(dt);
+	{
+		// Keyless sample: ease back toward its bounds + time the edge hint.
+		const bool onSample = g_tiles_active && g_tile_engine.usingSample();
+		if (g_sample_dismiss_hint.exchange(false)) g_sample_guard.dismissHint();
+		g_sample_guard.update(g_geoNav, dt, onSample);
+		g_sample_state.store(onSample ? (g_sample_guard.hintVisible() ? 2 : 1) : 0,
+		                     std::memory_order_relaxed);
+	}
 
 	XrCompositionLayerProjectionView pviews[kViewCount] = {};
 	bool rendered = false;
@@ -1280,6 +1298,32 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_com_displayxr_earthview_1vk_1android_MainActivity_nativeTilesActive(JNIEnv *, jobject)
 {
 	return g_tiles_active ? JNI_TRUE : JNI_FALSE;
+}
+
+// Where the APK's Paris sample was unpacked (TileEngine reads
+// EARTHVIEW_SAMPLE_DIR). Called from onCreate, before bring-up.
+extern "C" JNIEXPORT void JNICALL
+Java_com_displayxr_earthview_1vk_1android_MainActivity_nativeSetSampleDir(JNIEnv *env, jobject,
+                                                                          jstring dir)
+{
+	const char *c = env->GetStringUTFChars(dir, nullptr);
+	if (c) {
+		setenv("EARTHVIEW_SAMPLE_DIR", c, 1);
+		env->ReleaseStringUTFChars(dir, c);
+	}
+}
+
+// 0 = not on the sample, 1 = sample (show the chip), 2 = + the edge hint.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_displayxr_earthview_1vk_1android_MainActivity_nativeSampleState(JNIEnv *, jobject)
+{
+	return g_sample_state.load(std::memory_order_relaxed);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_displayxr_earthview_1vk_1android_MainActivity_nativeDismissSampleHint(JNIEnv *, jobject)
+{
+	g_sample_dismiss_hint.store(true, std::memory_order_relaxed);
 }
 
 // Joined data-provider credits (the Google logo is rendered by the overlay).

@@ -143,3 +143,6 @@ endif()
 # so the installer / shell scanner picks it up.
 displayxr_install_manifest(earthview_handle_vk_win
     "${CMAKE_CURRENT_SOURCE_DIR}/displayxr")
+
+# The keyless Paris sample next to the exe (cmake/ParisSample.cmake).
+earthview_copy_paris_sample(earthview_handle_vk_win)

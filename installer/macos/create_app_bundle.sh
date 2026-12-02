@@ -98,6 +98,10 @@ fi
 if [ -d "$ARTIFACT_DIR/displayxr" ]; then
     cp -R "$ARTIFACT_DIR/displayxr/." "$APP_BUNDLE/Contents/Resources/displayxr/"
 fi
+# Keyless Paris sample (IGN open data) beside the binary in Resources/.
+if [ -d "$ARTIFACT_DIR/paris_sample" ]; then
+    cp -R "$ARTIFACT_DIR/paris_sample" "$APP_BUNDLE/Contents/Resources/paris_sample"
+fi
 
 # --- App icon (.icns) ---
 # The committed DisplayXR brand v3 icon (installer/macos/EarthView.icns).

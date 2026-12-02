@@ -52,6 +52,12 @@ struct Bookmark
 const Bookmark *
 bookmarks(size_t *outCount);
 
+// Framing of the bundled keyless Paris sample (Eiffel Tower from the Champ de
+// Mars), closer than the Google "Paris" bookmark so the view stays inside the
+// sample's 2.4 km square.
+const Bookmark &
+sampleBookmark();
+
 // Orbit-framing camera for a bookmark (port of the M0 spike's buildCamera).
 GeoCamera
 cameraForBookmark(const Bookmark &b);
@@ -140,6 +146,12 @@ struct GeoNav
 	double dioramaScale = 1.0 / 3000.0;
 
 	int bookmarkIndex = 0;
+
+	// Keyless sample mode: every bookmark frames the Paris sample (there is no
+	// data elsewhere), and a city-cycle request only raises
+	// sampleCityRequested so the UI can say why it stayed in Paris.
+	bool sampleMode = false;
+	bool sampleCityRequested = false;
 
 	void
 	frameBookmark(int index); // jump-frame bookmark (fly-over interp = M1.x)
