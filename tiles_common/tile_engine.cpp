@@ -20,6 +20,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
@@ -233,11 +234,17 @@ private:
 // Serves `file://` URLs from disk (the bundled sample) and forwards every
 // other URL to the network accessor. Done here rather than relying on libcurl's
 // file:// support, which differs between the desktop and Android curl builds.
+//
+// `inner` is null for the bundled sample: that session has NO network accessor
+// at all, so a non-file URL (there should be none) fails at once instead of
+// waiting on a socket. Every non-file request is counted in `netRequests`,
+// which the offline test asserts stays at zero for the sample.
 class FileOrNetworkAccessor : public CesiumAsync::IAssetAccessor
 {
 public:
-	explicit FileOrNetworkAccessor(std::shared_ptr<CesiumAsync::IAssetAccessor> inner)
-	    : _inner(std::move(inner))
+	FileOrNetworkAccessor(std::shared_ptr<CesiumAsync::IAssetAccessor> inner,
+	                      std::shared_ptr<std::atomic<uint64_t>> netRequests)
+	    : _inner(std::move(inner)), _netRequests(std::move(netRequests))
 	{
 	}
 
@@ -246,6 +253,11 @@ public:
 	    const std::vector<THeader> &headers = {}) override
 	{
 		if (url.rfind("file://", 0) != 0) {
+			_netRequests->fetch_add(1, std::memory_order_relaxed);
+			if (!_inner) {
+				return asyncSystem.createResolvedFuture<std::shared_ptr<CesiumAsync::IAssetRequest>>(
+				    std::make_shared<FailedRequest>(url));
+			}
 			return _inner->get(asyncSystem, url, headers);
 		}
 		return asyncSystem.runInWorkerThread([url]() -> std::shared_ptr<CesiumAsync::IAssetRequest> {
@@ -261,13 +273,20 @@ public:
 		if (url.rfind("file://", 0) == 0 && verb == "GET") {
 			return get(asyncSystem, url, headers);
 		}
+		_netRequests->fetch_add(1, std::memory_order_relaxed);
+		if (!_inner) {
+			return asyncSystem.createResolvedFuture<std::shared_ptr<CesiumAsync::IAssetRequest>>(
+			    std::make_shared<FailedRequest>(url));
+		}
 		return _inner->request(asyncSystem, verb, url, headers, payload);
 	}
 
 	void
 	tick() noexcept override
 	{
-		_inner->tick();
+		if (_inner) {
+			_inner->tick();
+		}
 	}
 
 private:
@@ -316,6 +335,23 @@ private:
 		FileResponse _resp;
 	};
 
+	// A request that never left the process (no network accessor): no
+	// response, which cesium reports as a load error.
+	class FailedRequest : public CesiumAsync::IAssetRequest
+	{
+	public:
+		explicit FailedRequest(std::string url) : _url(std::move(url)) {}
+		const std::string &method() const override { return _method; }
+		const std::string &url() const override { return _url; }
+		const CesiumAsync::HttpHeaders &headers() const override { return _hdrs; }
+		const CesiumAsync::IAssetResponse *response() const override { return nullptr; }
+
+	private:
+		std::string _method = "GET";
+		std::string _url;
+		CesiumAsync::HttpHeaders _hdrs;
+	};
+
 	static std::string
 	pathFromFileUrl(const std::string &url)
 	{
@@ -344,6 +380,7 @@ private:
 	}
 
 	std::shared_ptr<CesiumAsync::IAssetAccessor> _inner;
+	std::shared_ptr<std::atomic<uint64_t>> _netRequests;
 };
 
 // Absolute path → file:// URL (forward slashes, spaces etc. percent-encoded).
@@ -634,7 +671,16 @@ struct TileEngine::Impl
 	CesiumAsync::AsyncSystem asyncSystem{workers};
 	std::shared_ptr<CesiumUtility::CreditSystem> credits;
 	std::unique_ptr<Cesium3DTilesSelection::Tileset> tileset;
+	// A Google tileset set aside by the offline fallback. Its root request may
+	// still be stuck in a curl call on a worker, so it is not destroyed on the
+	// render thread mid-session (that would wait on the request); shutdown()
+	// drains it with the live one.
+	std::unique_ptr<Cesium3DTilesSelection::Tileset> retired;
 	const Cesium3DTilesSelection::ViewUpdateResult *lastResult = nullptr;
+	Cesium3DTilesSelection::ViewUpdateResult emptyResult;
+	std::shared_ptr<std::atomic<uint64_t>> netRequests{std::make_shared<std::atomic<uint64_t>>(0)};
+	// Set from cesium's loadErrorCallback (root tileset.json / root.json).
+	std::shared_ptr<std::atomic<uint16_t>> rootLoadStatus{std::make_shared<std::atomic<uint16_t>>(0)};
 
 	~Impl()
 	{
@@ -679,6 +725,9 @@ earthviewSampleDir()
 bool
 TileEngine::init(Cesium3DTilesSelection::IPrepareRendererResources *prepare)
 {
+	prepare_ = prepare;
+	fellBackToSample_ = false;
+	fallbackReason_.clear();
 	key_ = earthviewGetApiKey();
 	const char *forceSample = std::getenv("EARTHVIEW_SAMPLE");
 	const bool wantSample = forceSample && *forceSample && *forceSample != '0';
@@ -687,26 +736,44 @@ TileEngine::init(Cesium3DTilesSelection::IPrepareRendererResources *prepare)
 		// missing too, the app stays up and shows the key card (PRD §7.4).
 		return initSample(prepare);
 	}
-	const std::string url = "https://tile.googleapis.com/v1/3dtiles/root.json?key=" + key_;
-	if (!createTileset(prepare, url, /*injectKey=*/true)) {
+	const std::string url =
+	    (googleRootUrlOverride_.empty() ? std::string("https://tile.googleapis.com/v1/3dtiles/root.json")
+	                                    : googleRootUrlOverride_) +
+	    "?key=" + key_;
+	if (!createTileset(prepare, url, /*injectKey=*/true, /*allowNetwork=*/true)) {
 		return false;
 	}
 	source_ = TileSource::Google;
 	attribution_ = AttributionInfo{};
+	// Watch root.json from update(): a failure or a timeout opens the sample
+	// instead of leaving an empty sky (a saved key on an offline machine).
+	googleStart_ = std::chrono::steady_clock::now();
+	googleRootSettled_ = false;
 	return true;
 }
 
 bool
 TileEngine::initSample(Cesium3DTilesSelection::IPrepareRendererResources *prepare)
 {
+	prepare_ = prepare;
+	return openSample(prepare, /*retireCurrent=*/false);
+}
+
+bool
+TileEngine::openSample(Cesium3DTilesSelection::IPrepareRendererResources *prepare,
+                       bool retireCurrent)
+{
+	googleRootSettled_ = true;
 	const std::string dir = earthviewSampleDir();
 	if (dir.empty()) {
-		shutdown();
-		source_ = TileSource::None;
+		if (!retireCurrent) {
+			shutdown();
+			source_ = TileSource::None;
+		}
 		return false;
 	}
 	const std::string url = fileUrlFromPath(std::filesystem::path(dir) / "tileset.json");
-	if (!createTileset(prepare, url, /*injectKey=*/false)) {
+	if (!createTileset(prepare, url, /*injectKey=*/false, /*allowNetwork=*/false, retireCurrent)) {
 		source_ = TileSource::None;
 		return false;
 	}
@@ -716,17 +783,77 @@ TileEngine::initSample(Cesium3DTilesSelection::IPrepareRendererResources *prepar
 	return true;
 }
 
+uint64_t
+TileEngine::networkRequestCount() const
+{
+	return impl_->netRequests->load(std::memory_order_relaxed);
+}
+
+void
+TileEngine::checkGoogleRoot()
+{
+	if (googleRootSettled_ || source_ != TileSource::Google || !impl_->tileset) {
+		return;
+	}
+	std::string reason;
+	const uint16_t status = impl_->rootLoadStatus->load();
+	CesiumAsync::SharedFuture<void> &rootReady = impl_->tileset->getRootTileAvailableEvent();
+	if (rootReady.isReady()) {
+		if (impl_->tileset->getRootTile() != nullptr) {
+			googleRootSettled_ = true; // Google is streaming; nothing to do
+			return;
+		}
+		reason = status != 0 && status != 200
+		             ? "Google returned HTTP " + std::to_string(status) + " for root.json"
+		             : std::string("Google root.json could not be fetched (no network?)");
+	} else if (std::chrono::steady_clock::now() - googleStart_ > googleRootTimeout_) {
+		reason = "Google root.json did not arrive within " +
+		         std::to_string((long long)googleRootTimeout_.count()) + " ms";
+	} else {
+		return;
+	}
+	googleRootSettled_ = true;
+	// Keep the Google tileset alive (retired) rather than destroying it here:
+	// with a timeout its request still occupies a worker inside curl, and
+	// destroying it would make the render thread wait on that request.
+	if (openSample(prepare_, /*retireCurrent=*/true)) {
+		fellBackToSample_ = true;
+		fallbackReason_ = reason;
+		fprintf(stderr, "tile_engine: %s; opened the bundled Paris sample\n", reason.c_str());
+	} else {
+		fprintf(stderr, "tile_engine: %s; no bundled sample to fall back to\n", reason.c_str());
+	}
+}
+
 bool
 TileEngine::createTileset(Cesium3DTilesSelection::IPrepareRendererResources *prepare,
                           const std::string &url,
-                          bool injectKey)
+                          bool injectKey,
+                          bool allowNetwork,
+                          bool retireCurrent)
 {
 	using namespace Cesium3DTilesSelection;
 
-	// Re-callable: changing the key mid-session (via the entry card) drops the
-	// old tileset first so we don't leak it / double-register content types.
-	shutdown();
-	impl_->workers->start(); // shutdown() stopped the pool
+	if (retireCurrent) {
+		// Offline fallback from update(): set the live tileset aside (see
+		// Impl::retired) and keep the pool running.
+		if (impl_->tileset) {
+			if (impl_->retired) {
+				impl_->retired.reset(); // at most one; never reached in practice
+			}
+			impl_->retired = std::move(impl_->tileset);
+		}
+		impl_->lastResult = nullptr;
+		lastRenderTiles_ = 0;
+	} else {
+		// Re-callable: changing the key mid-session (via the entry card) drops
+		// the old tileset first so we don't leak it / double-register content
+		// types.
+		shutdown();
+		impl_->workers->start(); // shutdown() stopped the pool
+		impl_->netRequests->store(0);
+	}
+	impl_->rootLoadStatus->store(0);
 
 	spdlog::set_level(spdlog::level::critical); // mute per-request parse-warning spam
 
@@ -734,12 +861,16 @@ TileEngine::createTileset(Cesium3DTilesSelection::IPrepareRendererResources *pre
 	// and every glb tile silently fails into the JSON tileset parser.
 	Cesium3DTilesContent::registerAllTileContentTypes();
 
-	std::shared_ptr<CesiumAsync::IAssetAccessor> network =
-	    std::make_shared<CesiumCurl::CurlAssetAccessor>(curlOptions());
-	if (injectKey) {
-		network = std::make_shared<KeyInjectingAccessor>(network, key_);
+	// The bundled sample gets no network accessor at all (allowNetwork=false):
+	// it must load the same with the network unplugged or firewalled.
+	std::shared_ptr<CesiumAsync::IAssetAccessor> network;
+	if (allowNetwork) {
+		network = std::make_shared<CesiumCurl::CurlAssetAccessor>(curlOptions());
+		if (injectKey) {
+			network = std::make_shared<KeyInjectingAccessor>(network, key_);
+		}
 	}
-	auto pAccessor = std::make_shared<FileOrNetworkAccessor>(network);
+	auto pAccessor = std::make_shared<FileOrNetworkAccessor>(network, impl_->netRequests);
 	impl_->credits = std::make_shared<CesiumUtility::CreditSystem>();
 
 	// Non-owning: TileRenderer is owned by the app and outlives the engine.
@@ -762,6 +893,14 @@ TileEngine::createTileset(Cesium3DTilesSelection::IPrepareRendererResources *pre
 	// arc of missing ground across the window. Our windowed-frustum SSE
 	// already bounds the load; disable it.
 	options.enableFogCulling = false;
+	// Root tileset.json / root.json failures (HTTP status) feed the Google
+	// offline fallback in checkGoogleRoot(). Transport errors (no network)
+	// skip this callback; they show as a root that settled without a tile.
+	options.loadErrorCallback = [status = impl_->rootLoadStatus](const TilesetLoadFailureDetails &d) {
+		if (d.type == TilesetLoadType::TilesetJson) {
+			status->store(d.statusCode ? d.statusCode : 1);
+		}
+	};
 
 	impl_->tileset = std::make_unique<Tileset>(externals, url, options);
 	return true;
@@ -771,14 +910,16 @@ void
 TileEngine::shutdown()
 {
 	impl_->lastResult = nullptr;
-	if (impl_->tileset) {
+	for (std::unique_ptr<Cesium3DTilesSelection::Tileset> *slot : {&impl_->tileset, &impl_->retired}) {
+		if (!*slot) {
+			continue;
+		}
 		// The Tileset dtor does not wait for tiles that are still loading;
 		// they finish asynchronously and free() through the renderer on the
 		// main thread. Keep pumping main-thread tasks until that completes,
 		// so the caller can destroy the renderer and VkDevice afterwards.
-		CesiumAsync::SharedFuture<void> destroyed =
-		    impl_->tileset->getAsyncDestructionCompleteEvent();
-		impl_->tileset.reset();
+		CesiumAsync::SharedFuture<void> destroyed = (*slot)->getAsyncDestructionCompleteEvent();
+		slot->reset();
 		const auto deadline = std::chrono::steady_clock::now() + kShutdownDrainTimeout;
 		while (!destroyed.isReady() && std::chrono::steady_clock::now() < deadline) {
 			impl_->asyncSystem.dispatchMainThreadTasks();
@@ -800,6 +941,12 @@ TileEngine::update(const geo::GeoCamera &cam, double viewW, double viewH, double
                    double vfovRad)
 {
 	using namespace Cesium3DTilesSelection;
+
+	checkGoogleRoot();
+	if (!impl_->tileset) {
+		lastRenderTiles_ = 0;
+		return impl_->emptyResult;
+	}
 
 	// ViewState assumes an orthonormal dir/up pair; our geodetic up is not
 	// perpendicular to a tilted view dir, which skews the culling frustum

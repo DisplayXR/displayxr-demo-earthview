@@ -2434,6 +2434,15 @@ int main() {
 
         const bool hadBookmarkCycle = g_input.cycleBookmarkRequested;
         UpdateGeoNav(g_input, deltaTime);
+        // A keyed launch whose Google root.json failed or timed out (offline,
+        // firewalled, key rejected) is switched to the bundled sample by
+        // TileEngine::update() itself; follow it here.
+        if (g_tilesActive && g_geoNav.sampleMode != g_tileEngine.usingSample()) {
+            g_geoNav.sampleMode = g_tileEngine.usingSample();
+            g_geoNav.frameBookmark(0);
+            LOG_INFO("%s — showing the bundled Paris sample",
+                     g_tileEngine.fallbackReason().c_str());
+        }
         // Keyless sample: soft bounds + edge hint, then its chrome.
         {
             const bool onSample = g_tilesActive && g_tileEngine.usingSample();

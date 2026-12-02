@@ -1418,6 +1418,15 @@ static void RenderThreadFunc(
         UpdateGeoNav(inputSnapshot, perfStats.deltaTime,
                      gLookDX, gLookDY, gDolly,
                      gReleaseToFly, gReleaseOrbit, gCycleBookmark);
+        // A keyed launch whose Google root.json failed or timed out (offline,
+        // firewalled, key rejected) is switched to the bundled sample by
+        // TileEngine::update() itself; follow it here.
+        if (g_tilesActive.load() && g_geoNav.sampleMode != g_tileEngine.usingSample()) {
+            g_geoNav.sampleMode = g_tileEngine.usingSample();
+            g_geoNav.frameBookmark(0);
+            LOG_WARN("%s — showing the bundled Paris sample",
+                     g_tileEngine.fallbackReason().c_str());
+        }
         // Keyless sample: ease back toward its bounds + time the edge hint.
         {
             const bool onSample = g_tilesActive.load() && g_tileEngine.usingSample();

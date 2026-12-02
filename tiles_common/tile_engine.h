@@ -16,6 +16,8 @@
 
 #include <glm/glm.hpp>
 
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -63,8 +65,48 @@ public:
 	init(Cesium3DTilesSelection::IPrepareRendererResources *prepare);
 
 	// Open the bundled sample regardless of the key. False if it is missing.
+	// The sample tileset gets a FILE-ONLY accessor: no network accessor is
+	// even constructed, so the sample loads the same with the network
+	// unplugged or firewalled (a non-file URL fails at once, and is counted
+	// by networkRequestCount()).
 	bool
 	initSample(Cesium3DTilesSelection::IPrepareRendererResources *prepare);
+
+	// Requests this engine has handed to the network (anything that is not a
+	// file:// URL) since the last init. Zero for the whole life of a sample
+	// session; tests assert that.
+	uint64_t
+	networkRequestCount() const;
+
+	// True after a Google session fell back to the bundled sample because
+	// Google's root.json could not be fetched (no network, firewall, a key
+	// Google rejects) or did not arrive within googleRootTimeout. The app
+	// should re-read usingSample() every frame: update() can switch the
+	// source on its own. fallbackReason() says why, for the log.
+	bool
+	fellBackToSample() const
+	{
+		return fellBackToSample_;
+	}
+	const std::string &
+	fallbackReason() const
+	{
+		return fallbackReason_;
+	}
+
+	// Test seams. The root URL replaces Google's (the key is still appended
+	// as ?key=); the timeout bounds how long a keyed launch waits for
+	// root.json before it opens the sample instead.
+	void
+	setGoogleRootUrlForTest(const std::string &url)
+	{
+		googleRootUrlOverride_ = url;
+	}
+	void
+	setGoogleRootTimeout(std::chrono::milliseconds t)
+	{
+		googleRootTimeout_ = t;
+	}
 
 	TileSource
 	source() const
@@ -100,6 +142,8 @@ public:
 	// Once per frame from the render thread. One ViewState from the
 	// center-eye camera (PRD §6.2): viewport = ONE view tile's pixels,
 	// fovs = union across views. Both eyes draw the same selected set.
+	// On a Google session it also watches root.json: if it fails or times
+	// out, update() switches to the bundled sample (see fellBackToSample()).
 	const Cesium3DTilesSelection::ViewUpdateResult &
 	update(const geo::GeoCamera &cam, double viewW, double viewH, double hfovRad, double vfovRad);
 
@@ -122,9 +166,22 @@ private:
 	bool
 	createTileset(Cesium3DTilesSelection::IPrepareRendererResources *prepare,
 	              const std::string &url,
-	              bool injectKey);
+	              bool injectKey,
+	              bool allowNetwork,
+	              bool retireCurrent = false);
+	bool
+	openSample(Cesium3DTilesSelection::IPrepareRendererResources *prepare, bool retireCurrent);
+	void
+	checkGoogleRoot();
 
 	std::string key_;
+	Cesium3DTilesSelection::IPrepareRendererResources *prepare_ = nullptr;
+	std::string googleRootUrlOverride_;
+	std::chrono::milliseconds googleRootTimeout_{10000};
+	std::chrono::steady_clock::time_point googleStart_{};
+	bool googleRootSettled_ = true;
+	bool fellBackToSample_ = false;
+	std::string fallbackReason_;
 	TileSource source_ = TileSource::None;
 	int lastRenderTiles_ = 0;
 	int frameCounter_ = 0;

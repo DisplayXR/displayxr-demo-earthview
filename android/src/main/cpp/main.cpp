@@ -777,6 +777,14 @@ render_frame()
 	g_last_t = now;
 	if (dt > 0.1f) dt = 0.1f;
 	apply_nav(dt);
+	// A keyed launch whose Google root.json failed or timed out (offline, key
+	// rejected) is switched to the bundled sample by TileEngine::update()
+	// itself; follow it here.
+	if (g_tiles_active && g_geoNav.sampleMode != g_tile_engine.usingSample()) {
+		g_geoNav.sampleMode = g_tile_engine.usingSample();
+		g_geoNav.frameBookmark(0);
+		LOGW("%s — showing the bundled Paris sample", g_tile_engine.fallbackReason().c_str());
+	}
 	{
 		// Keyless sample: ease back toward its bounds + time the edge hint.
 		const bool onSample = g_tiles_active && g_tile_engine.usingSample();

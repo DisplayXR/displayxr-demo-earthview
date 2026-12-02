@@ -41,6 +41,13 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ParisSample.cmake)
 add_subdirectory(common)
 add_subdirectory(tiles_common)
 
+# Headless tests (the keyless sample's offline guarantee). Needs the sample.
+option(EARTHVIEW_BUILD_TESTS "Build the headless scene-layer tests" ON)
+if(EARTHVIEW_BUILD_TESTS AND EARTHVIEW_PARIS_SAMPLE_DIR)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
 # Platform-specific executable.
 if(APPLE)
     add_subdirectory(macos)
